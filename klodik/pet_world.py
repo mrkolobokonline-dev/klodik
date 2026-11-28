@@ -11,7 +11,6 @@ from .tasks import fmt_when
 from .pet_tasks import write_json
 from .policy import LEVELS, POLICY_FILE
 
-from . import common  # noqa: E402
 
 
 class PetWorld:

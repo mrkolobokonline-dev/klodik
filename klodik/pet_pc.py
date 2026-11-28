@@ -66,7 +66,7 @@ def newest(folder):
         return None
 
 
-def dir_size(path, budget=[0]):
+def dir_size(path):
     total = 0
     try:
         for e in os.scandir(path):
@@ -208,7 +208,7 @@ class PetPC:
                     sizes.append((dir_size(e.path), e.name))
             sizes.sort(reverse=True)
             free = shutil.disk_usage("C:\\").free / 2**30
-            s.answers.put(("info", f"Больше всего места в твоей папке занимают:\n" +
+            s.answers.put(("info", "Больше всего места в твоей папке занимают:\n" +
                            "\n".join(f"• {n} — {b / 2**30:.1f} ГБ" for b, n in sizes[:5]) + f"\nНа диске C свободно {free:.0f} ГБ."))
         threading.Thread(target=go, daemon=True).start()
 

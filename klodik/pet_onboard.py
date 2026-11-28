@@ -454,7 +454,7 @@ class PetOnboard:
         with open(path, "w", encoding="utf-8") as f:
             f.write("# Память Клодика (экспорт)\n\n" + "\n".join(("- [личное] " if m.get("private") else "- ") + m["fact"]
                                                                  for m in s.memory) + "\n")
-        s.say(f"Сохранил память в «Документы\\klodik_memory_export.md»", 4, speak=True)
+        s.say("Сохранил память в «Документы\\klodik_memory_export.md»", 4, speak=True)
         return path
 
     def onboard_command(s, seg):

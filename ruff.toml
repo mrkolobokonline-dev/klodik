@@ -1,0 +1,12 @@
+# Проверка кода Клодика: `python -m ruff check .` — только настоящие ошибки, без шума
+line-length = 120
+extend-exclude = ["vendor", "dist", "build"]
+
+[lint]
+select = ["F", "E9", "B"]
+# F403/F405 — пакет нарочно собран на `from .common import *`; B008/B905/B007 — захват значений в lambda и zip() по месту
+ignore = ["F403", "F405", "B008", "B905", "B007"]
+
+[lint.per-file-ignores]
+"klodik/common.py" = ["F401"]   # импорты здесь — общий набор для всех модулей через *
+"klodik/selftest.py" = ["F401"]

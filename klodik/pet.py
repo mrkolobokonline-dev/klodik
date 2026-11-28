@@ -7,7 +7,6 @@ from .brain import *  # noqa: F401,F403
 from .voice import *  # noqa: F401,F403
 from .sprites import *  # noqa: F401,F403
 
-from . import common  # noqa: E402
 from .pet_mind import PetMind
 from .pet_world import PetWorld
 from .pet_talk import PetTalk
@@ -264,7 +263,7 @@ class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, P
             kind, text = s.answers.get_nowait()
             if kind == "photo":
                 s.flash()
-                s.say(f"Щёлк! Сохранил в «Изображения\\Клодик»\n(скажи «покажи фотки»)", 4)
+                s.say("Щёлк! Сохранил в «Изображения\\Клодик»\n(скажи «покажи фотки»)", 4)
                 s.state, s.timer, s.carry = "idle", 2, None
             elif kind == "photo_err":
                 s.say(f"Не получилось сфоткать: {text}", 4)

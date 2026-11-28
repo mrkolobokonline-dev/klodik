@@ -2,7 +2,7 @@
 import zipfile
 
 from .common import *  # noqa: F401,F403
-from .pet_tasks import read_json, write_json
+from .voice import log_error
 
 # функция → (название в меню, включена по умолчанию). Ресурсоёмкое и приватное — выключено по умолчанию.
 FEATURES = {

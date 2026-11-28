@@ -7,7 +7,6 @@ from .brain import *  # noqa: F401,F403
 from .voice import *  # noqa: F401,F403
 from .sprites import *  # noqa: F401,F403
 
-from . import common  # noqa: E402
 
 
 class PetActions:
