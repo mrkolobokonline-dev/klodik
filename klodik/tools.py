@@ -4,8 +4,24 @@ import glob as _glob
 
 from .common import *  # noqa: F401,F403
 
-READONLY = re.compile(r"^\s*(?:Get-\w+|Test-\w+|Measure-\w+|Select-\w+|Resolve-DnsName|ipconfig(?:\s+/all)?|systeminfo|"
-                      r"whoami|ping\s|tracert\s|nslookup\s|tasklist|driverquery|netstat\s+-an?o?|wmic\s+\w+\s+get)\b", re.I)
+# Первое звено конвейера: только читающие команды (Get-Credential спрашивает пароль — не она)
+READ_FIRST = re.compile(r"^(?:Get-(?!Credential\b)\w+|Test-\w+|Resolve-DnsName|ipconfig(?:\s+/all)?|systeminfo|whoami|"
+                        r"ping|tracert|nslookup|tasklist|driverquery|netstat|wmic\s+\w+\s+get)(?:\s|$)", re.I)
+# Следующие звенья (после |): только сортировка/фильтр/вывод на экран, никакого Out-File, ForEach-Object, iex
+READ_NEXT = re.compile(r"^(?:Select-Object|Select|Sort-Object|Sort|Where-Object|Where|Measure-Object|Measure|"
+                       r"Group-Object|Format-Table|Format-List|ft|fl|Out-String|ConvertTo-Json|ConvertTo-Csv|"
+                       r"Select-String|findstr)(?:\s|$)", re.I)
+# Всё, что может запустить ещё что-то или записать: цепочки, перенаправления, скобки и блоки кода, экранирование
+SHELL_META = re.compile(r"[;&<>(){}`\r\n]|\|\|")
+
+
+def is_readonly(cmd):
+    """Без спроса — только если ВСЯ команда читающая, а не просто начинается с Get-."""
+    cmd = cmd.strip()
+    if not cmd or SHELL_META.search(cmd):
+        return False
+    first, *rest = [p.strip() for p in cmd.split("|")]
+    return bool(READ_FIRST.match(first)) and all(READ_NEXT.match(p) for p in rest)
 DANGER = re.compile(r"Remove-Item|rm\s|del\s|rd\s|rmdir|format|diskpart|bcdedit|reg\s+delete|Set-MpPreference|"
                     r"netsh\s+advfirewall|Stop-Service|sc\s+(?:stop|delete)|shutdown|Clear-|Disable-", re.I)
 
@@ -167,5 +183,5 @@ def tool_action(name, args):
         cmd = str(args.get("command", ""))
         if DANGER.search(cmd):
             return "anything_hard_to_undo"
-        return "pc_info" if READONLY.match(cmd) else "shell"
+        return "pc_info" if is_readonly(cmd) else "shell"
     return TOOLS.get(name, ("anything_hard_to_undo",))[0]

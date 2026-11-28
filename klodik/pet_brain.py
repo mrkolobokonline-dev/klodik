@@ -1,6 +1,6 @@
 """Мозг (раздел 4): понять → контекст → план из шагов (с «почему») → проверить права → выполнить инструментами →
 проверить результат → журнал. Плюс: правила из поправок («так не делай»), отклонённые подсказки, база
-«проблема → решение», недельный отчёт и плагины (пишет сам, сначала песочница, ставит после «да»)."""
+«проблема → решение», недельный отчёт и плагины (пишет сам, сначала пробный запуск, ставит после «да»)."""
 from .common import *  # noqa: F401,F403
 from .apps import *  # noqa: F401,F403
 from .winapi import *  # noqa: F401,F403
@@ -255,13 +255,17 @@ class PetBrain:
         return out
 
     def run_plugin(s, man, text, sandbox=False):
-        """Плагин — отдельный процесс (Klodik --plugin), с таймаутом; в песочнице — пустая временная папка и тест-флаг."""
+        """Плагин — отдельный процесс (Klodik --plugin), с таймаутом. Пробный запуск: пустая временная папка, и
+        APPDATA/профиль подменены на неё — плагин не знает, где лежат память и .env с ключами.
+        shortcut: это не настоящая изоляция (права те же, что у владельца) — поэтому код всегда показываем до установки."""
         import tempfile
         cwd = tempfile.mkdtemp(prefix="klodik_sandbox_") if sandbox else man["dir"]
         cmd = [sys.executable] + ([] if FROZEN else [os.path.abspath(sys.argv[0])]) + \
               ["--plugin", os.path.join(man["dir"], "plugin.py"), text]
         env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "TEMP", "TMP", "PATH", "USERPROFILE",
                                                                      "APPDATA", "LOCALAPPDATA")}
+        if sandbox:
+            env.update({"APPDATA": cwd, "LOCALAPPDATA": cwd, "USERPROFILE": cwd, "HOME": cwd})
         env["KLODIK_SANDBOX"] = "1" if sandbox else "0"
         r = run_quiet(cmd, cwd=cwd, env=env, timeout=20, encoding="utf-8", errors="replace")
         return (r.stdout or r.stderr or "").strip()[:500]
@@ -273,7 +277,7 @@ class PetBrain:
         return None
 
     def write_plugin(s, idea):
-        """ИИ пишет плагин → окно с кодом и правами → песочница → «Установить» (после «да»)."""
+        """ИИ пишет плагин → окно с кодом и правами → пробный запуск → «Установить» (после «да»)."""
         s.say("Пишу плагин, минутку…", 4)
 
         def go():
@@ -319,7 +323,7 @@ class PetBrain:
             save_files()
             man["enabled"] = False
             write_json(os.path.join(man["dir"], "plugin.json"), {k: v for k, v in man.items() if k != "dir"})
-            out.config(text="Песочница: " + (s.run_plugin(man, "тест", sandbox=True) or "(пусто)"))
+            out.config(text="Пробный запуск: " + (s.run_plugin(man, "тест", sandbox=True) or "(пусто)"))
 
         def install():
             def ok():
@@ -332,10 +336,10 @@ class PetBrain:
             s.gate("plugin_install", f"установить плагин «{d['name']}» (права: {', '.join(man['permissions']) or 'нет'})", ok)
         row = tk.Frame(w, bg=PAPER)
         row.pack(anchor="w")
-        tk.Button(row, text="Проверить в песочнице", command=test, relief="flat").pack(side="left", padx=2)
+        tk.Button(row, text="Пробный запуск", command=test, relief="flat").pack(side="left", padx=2)
         tk.Button(row, text="Установить", command=install, relief="flat", bg=ORANGE, fg="white").pack(side="left", padx=2)
         tk.Button(row, text="Отмена", command=w.destroy, relief="flat").pack(side="left", padx=2)
-        s.say("Вот код плагина — проверь в песочнице и установи, если нравится.", 5, speak=True)
+        s.say("Вот код плагина. Посмотри, что он делает, сделай пробный запуск и установи, если нравится.", 5, speak=True)
 
     def brain_command(s, seg, raw):
         if re.search(r"^(?:так не делай|больше так не делай|не делай так)", seg):
