@@ -186,7 +186,7 @@ class PetMind:
             s.say("Включаю уши…", 2)
         elif not on and s.listener:
             s.listener.stop()
-            s.listener = None
+            s.listener, s.ears, s.key = None, None, None
             s.say("Больше не подслушиваю", 2)
 
     def set_tts(s, on):

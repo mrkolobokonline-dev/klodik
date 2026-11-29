@@ -268,6 +268,8 @@ class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, P
             elif kind == "photo_err":
                 s.say(f"Не получилось сфоткать: {text}", 4)
                 s.state, s.timer, s.carry = "idle", 2, None
+            elif kind == "ears":                          # значок ушей: работают / сломались
+                s.ears, s.key = text, None
             elif kind == "info":
                 s.say(text, 6)
             elif kind in ("wake", "heard", "voice", "voice_follow", "voice_timeout", "follow_end"):
@@ -600,7 +602,8 @@ class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, P
         if s.hot_n >= 5 and anim != "min":                 # жарко — обмахивается веером
             sp["arms"] = "head" if int(t * 6) % 2 else "normal"
         part_key = (part[0], round(part[1], 1), part[2]) if part else None
-        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key)
+        ears = getattr(s, "ears", None) if s.listen_on else None
+        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears)
         if key == s.key:
             return
         s.key = key
@@ -611,6 +614,8 @@ class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, P
         paint2(c, ox, oy, sp)
         if part_key:
             particles(c, ox, oy, part[0], part[1], part[2])
+        if ears:                                          # точка в углу: зелёная — слышу, красная — уши сломались
+            c.create_oval(W - 9, 3, W - 3, 9, fill="#3fbf5f" if ears == "ok" else "#e0445a", outline="")
 
         def px(col, row, w, h, fill):
             c.create_rectangle(ox + col * C, oy + row * C, ox + (col + w) * C, oy + (row + h) * C, fill=fill, outline="")

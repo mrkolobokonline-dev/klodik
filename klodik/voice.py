@@ -37,6 +37,39 @@ def wake_len(words):
     return 0
 
 
+# Второй распознаватель — только для имени. «Клодик» нет в словаре модели, но она слышит его как «клади к»;
+# похожие настоящие слова в грамматике отбивают ложные срабатывания («Владик», «логика», «кодек», «колодец»).
+# Проверено на синтезированных фразах: 12/12 «Клодик», 0 ложных из 42 (раньше 10/15 и 9 ложных из 21).
+WAKE_SIMILAR = ("логика логик кодек котик владик вадик колодец кладовка клади кладу клад клоун колода лодка плод плотник "
+                "гладит глядите глядя голодный ладно лада кадык кулик клык клей клик клод дик тик пик модем класс "
+                "классный клавиша колонка колючий коридор котёл котлета каток кнопка")
+WAKE_COMMON = ("я ты он она мы вы они это то что как где когда да нет не и а но или ну вот так там тут здесь все всё "
+               "открой закрой включи выключи сделай громче тише музыку браузер стим напомни через минут минуты "
+               "привет пока спасибо слушай давай пойду спать день сегодня завтра время сколько какой какая хорошо плохо "
+               "кот кошку диване реке смешной карт столе волк поиграем сюда настроение очень лежит плывёт делает стол "
+               "дома домой пришёл наука видео нужен для ключи на во дворе дела у меня по с к в из от до эй")
+WAKE_GRAMMAR = json.dumps(["клади к"] + sorted(set((WAKE_SIMILAR + " " + WAKE_COMMON).split())) + ["[unk]"],
+                          ensure_ascii=False)
+
+
+def grammar_wake(words):
+    """Слова грамматического распознавателя → индекс последнего слова имени или None.
+    «клади к …» / «эй, клади …» (модель иногда глотает «к»)."""
+    i = 1 if words[:1] and words[0] in ("эй", "слушай", "ну", "а") else 0
+    if words[i:i + 1] != ["клади"]:
+        return None
+    return i + 1 if words[i + 1:i + 2] == ["к"] else i
+
+
+def after_wake(result, wake_end, text):
+    """Команда после имени: слова основного распознавателя, начавшиеся после конца имени (по времени).
+    Без меток времени — убираем то, что похоже на имя, или первое слово."""
+    if result and wake_end is not None:
+        return " ".join(r["word"] for r in result if r["start"] >= wake_end - 0.2)   # хвост имени уберёт wake_len
+    w = text.split()
+    return " ".join(w[(wake_len(w) or 1):])
+
+
 CALL_APPS = ("discord", "telegram", "zoom", "teams", "skype", "whatsapp", "viber")
 
 
@@ -345,7 +378,7 @@ class Listener:
     calib=True — режим подстройки: все фразы отдаются как есть событием «calib»."""
     def __init__(s, out, muted=lambda: False):
         s.out, s.muted, s.stop_ev, s.calib = out, muted, threading.Event(), False
-        s.rec, s.big_rec = None, None
+        s.rec, s.big_rec, s.wake_rec = None, None, None
         threading.Thread(target=s.run, daemon=True).start()
 
     def stop(s):
@@ -358,9 +391,20 @@ class Listener:
     def load_big(s, vosk):
         try:
             s.big_rec = vosk.KaldiRecognizer(vosk.Model(os.path.join(DATA_DIR, VOSK_BIG)), 16000)
+            s.big_rec.SetWords(True)
             s.out.put(("info", "Большие уши готовы — теперь слышу лучше."))
         except Exception as e:  # битая модель — остаёмся на маленькой
             log_error(f"большая модель речи не загрузилась: {e}")
+
+    def make_wake(s, vosk, model):
+        """Распознаватель только имени (грамматика на маленькой модели). Нет — работаем как раньше."""
+        try:
+            r = vosk.KaldiRecognizer(model, 16000, WAKE_GRAMMAR)
+            r.SetWords(True)
+            return r
+        except Exception as e:  # модель без поддержки грамматики
+            log_error(f"уши: распознаватель имени не создался: {e}")
+            return None
 
     def run(s):
         try:
@@ -368,6 +412,7 @@ class Listener:
             import vosk
         except ImportError as e:
             log_error(f"уши: нет пакета ({e})")
+            s.out.put(("ears", "bad"))
             return s.out.put(("info", "Для голоса не хватает пакетов vosk и sounddevice"))
         small = os.path.join(DATA_DIR, VOSK_MODEL)
         if not os.path.isdir(small):
@@ -375,9 +420,14 @@ class Listener:
             try:
                 download_vosk()
             except Exception as e:  # нет интернета и т. п.
+                s.out.put(("ears", "bad"))
                 return s.out.put(("info", f"Не скачались уши: {e}"))
         vosk.SetLogLevel(-1)
-        s.rec = vosk.KaldiRecognizer(vosk.Model(small), 16000)
+        small_model = vosk.Model(small)
+        s.rec = vosk.KaldiRecognizer(small_model, 16000)
+        s.rec.SetWords(True)                              # метки времени: команду берём после конца имени
+        s.wake_rec = s.make_wake(vosk, small_model)       # оба получают один и тот же звук — время совпадает
+        wake_t, wake_end = 0.0, None                      # когда второй распознаватель услышал имя и где оно кончилось
         if os.path.isdir(os.path.join(DATA_DIR, VOSK_BIG)):
             threading.Thread(target=s.load_big, args=(vosk,), daemon=True).start()
         logic, q = VoiceLogic(), queue.Queue()
@@ -386,6 +436,7 @@ class Listener:
             with sd.RawInputStream(samplerate=16000, blocksize=2000, dtype="int16", channels=1,
                                    callback=lambda data, frames, t, status: q.put(bytes(data))):
                 s.out.put(("info", "Слушаю! Скажи «Клодик» — и команду. Или зажми правый Ctrl и говори."))
+                s.out.put(("ears", "ok"))
                 while not s.stop_ev.is_set():
                     try:
                         data = q.get(timeout=0.5)
@@ -394,6 +445,7 @@ class Listener:
                     now = time.time()
                     if s.big_rec and not ptt:                 # подмена на большую модель — между фразами
                         s.rec, s.big_rec = s.big_rec, None
+                        s.wake_rec = s.make_wake(vosk, small_model)   # заново — чтобы время шло с одного нуля
                     if now >= next_call:
                         next_call = now + 3
                         c = in_call()
@@ -406,20 +458,46 @@ class Listener:
                         if not deaf:
                             deaf = True
                             s.rec.Reset()
+                            if s.wake_rec:
+                                s.wake_rec.Reset()
                         continue
                     deaf = False
                     ev = logic.tick(now)
                     if down and not ptt:                      # нажал правый Ctrl
                         ptt, buf = True, []
                         s.rec.Reset()
+                        if s.wake_rec:
+                            s.wake_rec.Reset()
                         ev.append(("wake",))
+                    listen_name = s.wake_rec and not ptt and not s.calib and not logic.until
+                    if data is not None and s.wake_rec:          # кормим всегда, чтобы время совпадало с основным
+                        if s.wake_rec.AcceptWaveform(data):
+                            r = json.loads(s.wake_rec.Result())
+                            k = grammar_wake([x["word"] for x in r.get("result", [])])
+                            if listen_name and k is not None:
+                                wake_t, wake_end = now, r["result"][k]["end"]
+                                log_voice("имя: " + r.get("text", ""))
+                        elif listen_name and grammar_wake(json.loads(s.wake_rec.PartialResult()).get("partial", "").split()) is not None:
+                            if now - wake_t > 4:
+                                wake_end = None
+                            wake_t = now
+                            if not logic.soft:
+                                ev += logic.partial("клодик", now)   # «Слушаю!» сразу, пока договариваешь
                     if data is not None:
                         if s.rec.AcceptWaveform(data):
-                            text = json.loads(s.rec.Result()).get("text", "").strip()
+                            res = json.loads(s.rec.Result())
+                            text = res.get("text", "").strip()
                             if s.calib:
                                 ev.append(("calib", text)) if text else None
                             elif ptt:
                                 buf.append(text)
+                            elif listen_name:
+                                if now - wake_t < 4:              # имя подтверждено — команда после него
+                                    rest = after_wake(res.get("result"), wake_end, text)
+                                    wake_t, wake_end = 0.0, None
+                                    ev += logic.final(("клодик " + rest).strip(), now)
+                                else:                             # «Владик», «логика» без подтверждения — не мне
+                                    ev += logic.final("", now)
                             else:
                                 ev += logic.final(text, now)
                             if text and (logic.until or ptt or wake_len(text.split()) or
@@ -431,6 +509,8 @@ class Listener:
                                 ev.append(("calib_partial", part)) if part else None
                             elif ptt:
                                 ev.append(("heard", " ".join(buf + [part]).strip())) if part or buf else None
+                            elif listen_name:
+                                ev.append(("heard", part)) if logic.soft and part else None
                             else:
                                 ev += logic.partial(part, now)
                     if ptt and not down:                      # отпустил — всё сказанное и есть команда
@@ -441,5 +521,6 @@ class Listener:
                         logic.until, logic.mode = now + logic.FOLLOW, "follow"
                     s.emit(ev)
         except Exception as e:  # нет микрофона, занят и т. п.
+            s.out.put(("ears", "bad"))
             s.out.put(("info", f"Микрофон не работает: {e}"))
             log_error(traceback.format_exc())

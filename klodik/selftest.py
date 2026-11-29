@@ -754,6 +754,19 @@ def selftest():
     p.pomodoro(); p.pomodoro(stop=True)
     assert not p.prefs["working"]
     assert isinstance(p.fullscreen_app(), bool)
+    from .voice import grammar_wake, after_wake, WAKE_GRAMMAR
+    assert grammar_wake(["клади", "к", "открой"]) == 1 and grammar_wake(["эй", "клади", "привет"]) == 1
+    assert grammar_wake(["владик", "пришёл"]) is None and grammar_wake([]) is None and "[unk]" in WAKE_GRAMMAR
+    res = [{"word": "клади", "start": 0.5, "end": 0.8}, {"word": "к", "start": 0.8, "end": 0.9},
+           {"word": "открой", "start": 1.0, "end": 1.3}, {"word": "стим", "start": 1.3, "end": 1.6}]
+    assert VoiceLogic().final("клодик " + after_wake(res, 0.9, ""), 0) == [("voice", "открой стим")]
+    assert after_wake(None, None, "клодик сделай громче") == "сделай громче"
+    p.listen_on = True
+    p.answers.put(("ears", "bad")); run(0.1)
+    assert p.ears == "bad" and any(p.c.itemcget(i, "fill") == "#e0445a" for i in p.c.find_all())
+    p.answers.put(("ears", "ok")); run(0.1)
+    assert any(p.c.itemcget(i, "fill") == "#3fbf5f" for i in p.c.find_all())
+    p.listen_on, p.ears = False, None
     from .tools import tool_action
     for c in ("Get-Process | Sort-Object CPU | Select-Object -First 5", "ipconfig /all", "Get-ChildItem $env:TEMP"):
         assert tool_action("powershell", {"command": c}) == "pc_info", c
