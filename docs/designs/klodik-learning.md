@@ -7,7 +7,7 @@ Branch: main | Mode: EXPANSION
 Repo: mrkolobokonline-dev/klodik
 
 ## Plan under review
-C:\Users\PC\.gstack\projects\mrkolobokonline-dev-klodik\ceo-plans\klodik-learning-plan.md
+Рабочий план с полным разбором хранится локально у владельца (gstack, ceo-plans/klodik-learning-plan.md).
 
 ## Vision
 
