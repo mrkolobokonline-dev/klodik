@@ -157,6 +157,193 @@ def installer_view(root, on_install, on_cancel, have_ai=False):
     return d
 
 
+def slide(win, x0, y0, x1, y1, frames=6, ms=22, n=0):
+    """Выезд окна с ease-out (DESIGN.md → Motion: short 140–200 мс)."""
+    if not win.winfo_exists():
+        return
+    t = 1 - (1 - n / frames) ** 2
+    win.geometry(f"+{round(x0 + (x1 - x0) * t)}+{round(y0 + (y1 - y0) * t)}")
+    if n < frames:
+        win.after(ms, slide, win, x0, y0, x1, y1, frames, ms, n + 1)
+
+
+def _checked(m, i):
+    t = m.type(i)
+    var = m.entrycget(i, "variable") if t in ("checkbutton", "radiobutton") else ""
+    if not var:
+        return None
+    val = str(m.tk.call("set", var)) if m.tk.call("info", "exists", var) else ""
+    if t == "radiobutton":
+        return val == str(m.entrycget(i, "value"))
+    try:
+        return m.tk.getboolean(val)
+    except tk.TclError:
+        return False
+
+
+class MenuView:
+    """Меню по ПКМ — графитовая полоса 248 px. Модель — обычный tk.Menu (его собирает popup):
+    команды верхнего уровня — клавиши, подменю — «картриджи», их пункты выезжают на боковом экранчике."""
+    W, ROW = 248, 24
+
+    def __init__(s, master, menu, x, y, status="", on_status=None, primary="Поговорить"):
+        s.menu, s.panel, s.master = menu, None, master
+        tops = [i for i in range((menu.index("end") or -1) + 1)]
+        seps = [i for i in tops if menu.type(i) == "separator"]
+        foot = [i for i in tops if seps and i > seps[-1]]
+        s.keys = [i for i in tops if i not in foot and menu.type(i) in ("command", "checkbutton")]
+        s.carts = [i for i in tops if menu.type(i) == "cascade"]
+        kh = (len(s.keys) + 1) // 2 * 46
+        h = 98 + kh + len(s.carts) * 40 + (50 if foot else 6)
+        s.top = tk.Toplevel(master)
+        d = s.d = Device(s.top, s.W, h, "graphite", radius=22)
+        c = d.c
+        lx1, ly1, lx2, ly2 = d.lcd(14, 16, s.W - 14, 86)
+        c.create_line(lx1 + 6, ly2 - 6, lx2 - 6, ly2 - 6, fill=INK_DIM, width=2)
+        klodik(c, lx1 + 8, ly2 - 6 - 30, 3)
+        st = c.create_text(lx1 + 64, ly1 + 6, text=status or "Чем займёмся?", anchor="nw", fill=INK,
+                           font=(MONO, 9), width=lx2 - lx1 - 70)
+        if status and on_status:
+            c.tag_bind(st, "<Button-1>", lambda _: s.run(on_status))
+        for n, i in enumerate(s.keys):                     # клавиши 2 в ряд, нечётная последняя — во всю ширину
+            kx, ky = 16 + n % 2 * 112, 98 + n // 2 * 46
+            kw = 216 if n == len(s.keys) - 1 and n % 2 == 0 else 104
+            label = menu.entrycget(i, "label")
+            prim = label == primary
+            d.key(kx, ky, kw, 34, label, lambda i=i: s.pick(menu, i), color=COBALT if prim else CAP,
+                  slab=COBALT_SLAB if prim else CAP_SHADOW, fg="white" if prim else INK, size=10)
+            on = _checked(menu, i)
+            if on is not None:                             # переключатель-клавиша: лампочка на колпачке
+                c.create_oval(kx + 10, ky + 13, kx + 18, ky + 21, fill=COBALT if on else CAP_SHADOW, outline="",
+                              tags=f"key{kx}_{ky}")
+        s.cart_bg, cy = {}, 98 + kh + 4
+        for i in s.carts:
+            tag = f"cart{i}"
+            s.cart_bg[i] = rrect(c, 16, cy, s.W - 16, cy + 34, 10, fill=d.mold, outline="", tags=tag)
+            c.create_rectangle(26, cy + 10, 30, cy + 24, fill=SHELL["orange"][0], outline="", tags=tag)
+            c.create_text(42, cy + 17, text=menu.entrycget(i, "label"), anchor="w", fill=CAP, font=(UI, 10), tags=tag)
+            c.create_text(s.W - 30, cy + 16, text="›", fill=d.hi, font=(UI, 13), tags=tag)
+            for ev in ("<Enter>", "<Button-1>"):
+                c.tag_bind(tag, ev, lambda _, i=i, cy=cy: s.open(i, cy))
+            cy += 40
+        if foot:
+            d.grille(22, h - 36, cols=5, rows=2)
+            for n, i in enumerate(reversed([i for i in foot if menu.type(i) != "separator"])):
+                d.key(s.W - 16 - 96 * (n + 1), h - 42, 88, 28, menu.entrycget(i, "label"), lambda i=i: s.pick(menu, i),
+                      color=d.mold, slab="#161514", fg=CAP, size=9)
+        sw, sh = s.top.winfo_screenwidth(), s.top.winfo_screenheight()
+        s.x = max(8, min(x - s.W // 2, sw - s.W - 8))
+        s.y = max(8, min(y - h - 12, sh - h - 16))
+        s.h = h
+        slide(s.top, s.x, s.y + 18, s.x, s.y)              # выпрыгивает из Клодика вверх
+        s.top.bind("<Escape>", lambda _: s.close())
+        s.top.focus_force()
+        s._watch()
+
+    def _inside(s, win, px, py):
+        return win and win.winfo_exists() and win.winfo_rootx() <= px < win.winfo_rootx() + win.winfo_width() \
+            and win.winfo_rooty() <= py < win.winfo_rooty() + win.winfo_height()
+
+    def _watch(s):
+        """Клик мимо меню — закрыть (окна без рамки не всегда получают фокус, поэтому смотрим на мышь)."""
+        if not s.top.winfo_exists():
+            return
+        import ctypes
+        down = any(ctypes.windll.user32.GetAsyncKeyState(b) & 0x8000 for b in (1, 2))
+        px, py = s.top.winfo_pointerxy()
+        if down and not (s._inside(s.top, px, py) or s._inside(s.panel, px, py)):
+            return s.close()
+        s.top.after(50, s._watch)
+
+    def close(s):
+        for w in (s.panel, s.top):
+            if w and w.winfo_exists():
+                w.destroy()
+
+    def run(s, fn):
+        s.close()
+        fn()
+
+    def pick(s, menu, i):
+        s.close()
+        menu.invoke(i)
+
+    def open(s, i, cy):
+        for j, bg in s.cart_bg.items():
+            s.d.c.itemconfig(bg, fill=s.d.hi if j == i else s.d.mold)
+        if getattr(s, "cur", None) == (i, None):
+            return
+        sub = s.menu.nametowidget(s.menu.entrycget(i, "menu"))
+        s.show(sub, s.menu.entrycget(i, "label"), cy, [])
+        s.cur = (i, None)
+
+    def show(s, sub, title, cy, back):
+        """Боковой экранчик с пунктами подменю; вложенные подменю открываются в нём же (‹ назад)."""
+        import tkinter.font as tkfont
+        fresh = not (s.panel and s.panel.winfo_exists())
+        if not fresh:
+            s.panel.destroy()
+        rows = [i for i in range((sub.index("end") or -1) + 1)]
+        f = tkfont.Font(family=MONO, size=10)
+        pw = int(min(380, max(220, 70 + max([f.measure(title)] + [f.measure(sub.entrycget(i, "label"))
+                                                                  for i in rows if sub.type(i) != "separator"]))))
+        ph = 30 + 34 + sum(10 if sub.type(i) == "separator" else s.ROW for i in rows)
+        p = s.panel = tk.Toplevel(s.top)
+        p.overrideredirect(True)
+        p.attributes("-topmost", True)
+        p.attributes("-transparentcolor", KEY)
+        p.config(bg=KEY)
+        c = s.pc = tk.Canvas(p, width=pw, height=ph, bg=KEY, highlightthickness=0)
+        c.pack()
+        rrect(c, 0, 0, pw, ph, 16, fill=BEZEL, outline="")
+        rrect(c, 7, 7, pw - 7, ph - 7, 10, fill=LCD_SHADE, outline="")
+        rrect(c, 10, 10, pw - 7, ph - 7, 9, fill=LCD, outline="")
+        head = c.create_text(22, 24, text=("‹ " if back else "") + title, anchor="w", fill=INK, font=(MONO, 10, "bold"))
+        if back:
+            c.tag_bind(head, "<Button-1>", lambda _: s.show(*back[-1], cy, back[:-1]))
+        c.create_line(18, 38, pw - 16, 38, fill=INK_DIM, width=2)
+        s.rows, y = [], 44
+        for i in rows:
+            t = sub.type(i)
+            if t == "separator":
+                c.create_line(24, y + 5, pw - 24, y + 5, fill=INK_DIM, dash=(2, 3))
+                y += 10
+                continue
+            on, tag = _checked(sub, i), f"row{i}"
+            mark = {True: "■ " if t == "checkbutton" else "● ", False: "□ " if t == "checkbutton" else "○ "}.get(on, "  ")
+            bg = c.create_rectangle(14, y, pw - 12, y + s.ROW, fill=LCD, outline="", tags=tag)
+            fg = [c.create_text(20, y + s.ROW / 2, text=mark + sub.entrycget(i, "label"), anchor="w", fill=INK,
+                                font=(MONO, 10), tags=tag)]
+            if t == "cascade":
+                fg.append(c.create_text(pw - 24, y + s.ROW / 2, text="›", fill=INK, font=(MONO, 11, "bold"), tags=tag))
+            c.tag_bind(tag, "<Enter>", lambda _, bg=bg, fg=fg: [c.itemconfig(bg, fill=INK)]
+                       + [c.itemconfig(x, fill=LCD) for x in fg])
+            c.tag_bind(tag, "<Leave>", lambda _, bg=bg, fg=fg: [c.itemconfig(bg, fill=LCD)]
+                       + [c.itemconfig(x, fill=INK) for x in fg])
+            c.tag_bind(tag, "<Button-1>", lambda _, i=i: s.tap(sub, i, title, cy, back))
+            s.rows.append(i)
+            y += s.ROW
+        sw, sh = p.winfo_screenwidth(), p.winfo_screenheight()
+        right = s.x + s.W + 4 + pw < sw
+        px = s.x + s.W + 4 if right else s.x - pw - 4
+        py = max(8, min(s.y + cy - 14, s.y + s.h - ph, sh - ph - 16))   # не ниже корпуса меню
+        if fresh:                                          # выезжает из-за корпуса
+            slide(p, px + (-40 if right else 40), py, px, py)
+            s.top.lift()
+        else:
+            p.geometry(f"+{px}+{py}")
+
+    def tap(s, sub, i, title, cy, back):
+        t = sub.type(i)
+        if t == "cascade":
+            s.show(sub.nametowidget(sub.entrycget(i, "menu")), sub.entrycget(i, "label"), cy, back + [(sub, title)])
+        elif t in ("checkbutton", "radiobutton"):          # переключили — экран остаётся, отметки обновляются
+            sub.invoke(i)
+            s.show(sub, title, cy, back)
+        else:
+            s.pick(sub, i)
+
+
 def say(d, text, color=INK):
     """Строка состояния на экранчике (ошибки — тем же экраном, без всплывающих окон)."""
     lx1, ly1 = d.lcd_box[:2]

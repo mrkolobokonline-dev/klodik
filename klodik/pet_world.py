@@ -10,25 +10,30 @@ from .sprites import *  # noqa: F401,F403
 from .tasks import fmt_when
 from .pet_tasks import write_json
 from .policy import LEVELS, POLICY_FILE
+from . import device
 
 
 
 class PetWorld:
     # --- меню ---
     def popup(s, e):
-        """Короткое меню: сверху главное, остальное — в 5 подменю."""
+        """Меню-девайс (DESIGN.md): модель — tk.Menu, рисует device.MenuView. Сверху клавиши, ниже 5 «картриджей»."""
+        if getattr(s, "menu_view", None):
+            s.menu_view.close()
         m = s.menu
         m.delete(0, "end")
         sub = lambda: tk.Menu(m, tearoff=0)               # noqa: E731
+        status = ""
         if s.reminders:
             r = s.reminders[0]
-            m.add_command(label=f"⏰ {fmt_when(r['t'], s.now())}" + (f" — {r['text'][:30]}" if r["text"] else "")
-                          + (f" (+{len(s.reminders) - 1})" if len(s.reminders) > 1 else ""), command=s.timer_left)
+            status = f"Напомню {fmt_when(r['t'], s.now())}" + (f": {r['text'][:40]}" if r["text"] else "")                 + (f" (+{len(s.reminders) - 1})" if len(s.reminders) > 1 else "")
         if s.busy or s.jobs or s.thinking or s.dozer:
-            m.add_command(label="⛔ Стоп", command=s.stop_all)
+            m.add_command(label="Стоп", command=s.stop_all)
         if s.undo_stack:
-            m.add_command(label=f"↩ Верни: {s.undo_stack[-1][0][:25]}", command=s.undo)
-        m.add_command(label="💬 Поговорить", command=s.open_input)
+            m.add_command(label="Вернуть", command=s.undo)
+            status = status or f"Могу вернуть: {s.undo_stack[-1][0][:40]}"
+        m.add_command(label="Поговорить", command=s.open_input)
+        m.add_checkbutton(label="Слушать", variable=s.listen_var, command=lambda: s.set_listen(s.listen_var.get()))
 
         play = sub()
         play.add_command(label="Покормить", command=s.feed)
@@ -42,7 +47,7 @@ class PetWorld:
         play.add_separator()
         play.add_command(label="Ко мне", command=s.come)
         play.add_command(label="Уснуть", command=s.sleep)
-        m.add_cascade(label="🎾 Поиграть", menu=play)
+        m.add_cascade(label="Поиграть", menu=play)
 
         work = sub()
         work.add_command(label=f"Список дел ({len(s.notes)})", command=s.notes_window)
@@ -55,7 +60,7 @@ class PetWorld:
         work.add_command(label="Сфоткать экран", command=s.photo)
         work.add_command(label="Открыть фотки", command=s.open_photos)
         work.add_command(label="Как там комп?", command=lambda: s.say(s.stats.summary(), 8))
-        m.add_cascade(label="📋 Дела", menu=work)
+        m.add_cascade(label="Дела", menu=work)
 
         look = sub()
         wear = tk.Menu(look, tearoff=0)
@@ -67,7 +72,7 @@ class PetWorld:
             snow.add_radiobutton(label=v, value=k, variable=s.snow_var, command=lambda k=k: s.set_snow(k))
         look.add_cascade(label="Снег", menu=snow)
         look.add_command(label="Душа Клодика (характер, дневник, сны)…", command=s.soul_window)
-        m.add_cascade(label="🎩 Внешность и характер", menu=look)
+        m.add_cascade(label="Внешность и характер", menu=look)
 
         voice = sub()
         voice.add_checkbutton(label="Слушать «Клодик»", variable=s.listen_var, command=lambda: s.set_listen(s.listen_var.get()))
@@ -81,7 +86,7 @@ class PetWorld:
             vol.add_radiobutton(label=f"{v}%", value=v, variable=s.vol_var, command=lambda v=v: s.set_volume(v))
         voice.add_cascade(label="Громкость", menu=vol)
         voice.add_command(label="Подстроить уши под мой голос", command=s.calibrate)
-        m.add_cascade(label="🎤 Голос", menu=voice)
+        m.add_cascade(label="Голос", menu=voice)
 
         st = sub()
         st.add_command(label="Что я умею (каталог команд)…", command=s.catalog)
@@ -120,11 +125,12 @@ class PetWorld:
         me.add_command(label="Экспорт памяти", command=s.memory_export)
         me.add_command(label="Сохранить копию всех данных", command=s.export_data)
         st.add_cascade(label="Обо мне и память", menu=me)
-        m.add_cascade(label="⚙ Настройки", menu=st)
+        m.add_cascade(label="Настройки", menu=st)
 
         m.add_separator()
         m.add_command(label="Выход", command=s.quit)
-        m.tk_popup(e.x_root, e.y_root)
+        s.menu_view = device.MenuView(s.root, m, e.x_root, e.y_root, status, s.timer_left if s.reminders else None)
+        return s.menu_view
 
     def drop(s):
         if s.surface:

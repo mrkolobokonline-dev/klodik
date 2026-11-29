@@ -818,9 +818,12 @@ def selftest():
               "Get-Process | Stop-Process", "Get-Process -Name (Stop-Computer)", "Get-Process | ForEach-Object { $_ }",
               "Get-Credential", "Get-Date `\n Stop-Computer"):
         assert tool_action("powershell", {"command": c}) != "pc_info", c      # цепочки и запись — только после «да»
-    p.menu.tk_popup = lambda x, y: None                    # меню собираем, но не показываем
-    p.popup(type("E", (), {"x_root": 0, "y_root": 0})())
-    assert p.menu.index("end") + 1 <= 10, p.menu.index("end")   # короткое: главное + 5 подменю
+    v = p.popup(type("E", (), {"x_root": 300, "y_root": 600})())   # меню-девайс: клавиши + 5 картриджей
+    assert p.menu.index("end") + 1 <= 11 and len(v.carts) == 5 and v.keys, p.menu.index("end")
+    v.open(v.carts[3], 200)                                 # «Голос»: пункты выезжают на боковом экранчике
+    assert v.panel.winfo_exists() and len(v.rows) >= 4
+    v.close()
+    assert not v.top.winfo_exists()
     p.thinking, p.think_t = True, None
     run(0.2)
     p.think_t = p.clock - 61
