@@ -59,6 +59,8 @@ class PetTalk:
             return fn() or True                                 # «напиши плагин …» — фраза целиком
         if not dry and s.confirm and s.answer_confirm(text.strip()):
             return True
+        if not dry and s.learn_current and s.learn_answer(text.strip()):   # «да/нет/потом» на «я понял…»
+            return True
         if not dry and s.game and s.game_input(text):          # ответ в мини-игре
             return True
         if re.search(r"сыгра|играем|давай\s+(?:в|игра)|угадай|викторин|печень", text) and (fn := s.fun_command(text)):
@@ -118,6 +120,8 @@ class PetTalk:
             elif fn := s.brain_command(seg, raw):               # поправки, правила, недельный отчёт, плагины, «только локально»
                 local.append(fn)
             elif fn := s.onboard_command(seg):                  # «называй меня…», «что ещё можно подключить», импорт памяти
+                local.append(fn)
+            elif fn := s.learn_command(seg):                    # «что ты понял» — догадки на подтверждение
                 local.append(fn)
             elif fn := s.smart_command(seg):                    # память о тебе, итоги дня, сводка
                 local.append(fn)

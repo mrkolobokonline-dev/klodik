@@ -30,11 +30,30 @@ class PetSmart:
         s.fresh = read_json(FRESH, [])
         s.hinted = {}                                    # какие подсказки уже давал (чтобы не занудствовать)
         s.game_t = 0.0
+        s.closing, s.closing_t = False, 0.0
         if s.day.get("date") not in (None, today()):
-            threading.Thread(target=s.close_day, daemon=True).start()   # вчерашний день не подведён — подводим
+            s.start_close_day()                          # вчерашний день не подведён — подводим
         elif not s.day:
-            s.day = {"date": today(), "cmds": {}, "fails": [], "chat": 0, "games": {}}
+            s.day = s.new_day()
         s.morning_due = s.day.get("morning") != today()
+
+    @staticmethod
+    def new_day():
+        return {"date": today(), "cmds": {}, "fails": [], "chat": 0, "games": {}}
+
+    def start_close_day(s):
+        """Смена дня — сразу и в главном потоке (иначе события нового дня терялись бы, пока модель думает);
+        подведение итогов вчерашнего — в фоне, результат вернётся через answers."""
+        old, s.day = s.day, s.new_day()
+        s.day_save()
+        s.closing, s.closing_t = True, getattr(s, "clock", 0.0)
+
+        def go():
+            try:
+                s.close_day(old)
+            finally:
+                s.answers.put(("close_end", ""))
+        threading.Thread(target=go, daemon=True).start()
 
     def day_save(s):
         write_json(DAY, s.day)
@@ -111,8 +130,8 @@ class PetSmart:
                 return
             for line in (out or "").splitlines():
                 f = line.strip(" -•*0123456789.").strip()
-                if f and f.lower() != "нет" and len(f) < 120:
-                    s.answers.put(("fact", f))
+                if f and f.lower() != "нет" and len(f) < 120:     # в память — только после «да» (D7)
+                    s.answers.put(("propose", ("fact", f, f"разговор: «{said[:60]}»", None)))
         threading.Thread(target=go, daemon=True).start()
 
     # --- игры: сколько и во что (для сводки и подсказок) ---
@@ -153,12 +172,12 @@ class PetSmart:
                                                          "а можешь пройти подстройку: «подстройся под мой голос»."):
             return
 
-    # --- итоги дня: дневник, свежие фразы, самообучение на ошибках ---
-    def close_day(s):
-        d = s.day or {}
-        if not s.on("diary"):                             # итоги выключены — просто начинаем новый день
-            s.day = {"date": today(), "cmds": {}, "fails": [], "chat": 0, "games": {}}
-            return s.day_save()
+    # --- итоги дня: догадки, дневник, свежие фразы. ФОН: только считает и отдаёт через answers, ничего не пишет ---
+    def close_day(s, d):
+        if not s.on("diary"):                             # итоги выключены — день уже сменён, больше ничего
+            return
+        guesses = s.guess_fails(d.get("fails", []))      # D8: догадки первыми — к утру они важнее итога
+        s.answers.put(("guesses", (d.get("date"), guesses)))
         games = ", ".join(f"{g} — {fmt_secs(t)}" for g, t in sorted(d.get("games", {}).items(), key=lambda x: -x[1])[:5])
         top = ", ".join(f"«{c}» ×{n}" for c, n in sorted(d.get("cmds", {}).items(), key=lambda x: -x[1])[:8])
         facts = s.memory_text()
@@ -182,40 +201,45 @@ class PetSmart:
                     phrases.append(p)
         except (OSError, ValueError, KeyError) as e:
             log_error(f"итоги дня: {e}")
-        learned = s.learn_from_fails(d.get("fails", []))
-        if d.get("date"):
-            diary = read_json(DIARY, [])
-            diary = (diary + [{"date": d["date"], "summary": summary, "games": d.get("games", {}),
-                               "cmds": sum(d.get("cmds", {}).values()), "learned": learned}])[-60:]
-            write_json(DIARY, diary)
-        if phrases:
-            s.fresh = phrases
-            write_json(FRESH, phrases)
-        if d.get("date") != today():
-            s.day = {"date": today(), "cmds": {}, "fails": [], "chat": 0, "games": {}}
-            s.day_save()
+        s.answers.put(("day_done", {"date": d.get("date"), "summary": summary, "phrases": phrases,
+                                    "games": d.get("games", {}), "cmds": sum(d.get("cmds", {}).values()),
+                                    "guessed": len(guesses)}))
 
-    def learn_from_fails(s, fails):
-        """Ночью разбираю непонятые фразы: ИИ угадывает команду, я проверяю, что она правда команда, и запоминаю."""
-        n = 0
+    def guess_fails(s, fails):
+        """ФОН. Непонятые фразы → догадки модели «это была команда X». Только возвращает список:
+        проверка «это правда команда» — в главном потоке (local_command трогает окно), выученным — после «да» (D9)."""
+        found = []
         for f in fails[:15]:
             if f in s.learned:
                 continue
             try:
                 out = s.llm(SYSTEM, f"Фраза с распознавания голоса: «{f}». Если это искажённая команда — ответь "
                                     "«CMD: <команда>», иначе ответь «нет».", 60)
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError) as e:
+                log_error(f"догадки по непонятому: {e}")
                 break
             m = re.match(r"\s*CMD:\s*(.+)", out or "")
             if m:
-                cmd = m[1].strip().strip("«»\"'")
-                if s.local_command(cmd, dry=True):
-                    s.learned[f] = cmd
-                    n += 1
-        if n:
-            s._vocab = None
-            save_learned(s.learned)
-        return n
+                found.append((f, m[1].strip().strip("«»\"'")))
+        return found
+
+    def on_guesses(s, payload):
+        """Главный поток: догадки ночи → предложения."""
+        date, guesses = payload
+        for heard, cmd in guesses:
+            if s.local_command(cmd, dry=True):           # правда ли это команда — проверяю здесь, не в фоне
+                s.propose("phrase", f"{heard} → {cmd}", f"непонятая фраза за {date}", {"heard": heard, "cmd": cmd})
+
+    def on_day_done(s, r):
+        """Главный поток: единственный писатель дневника и свежих фраз."""
+        if r.get("date"):
+            diary = read_json(DIARY, [])
+            diary = (diary + [{"date": r["date"], "summary": r["summary"], "games": r["games"],
+                               "cmds": r["cmds"], "guessed": r["guessed"]}])[-60:]
+            write_json(DIARY, diary)
+        if r["phrases"]:
+            s.fresh = r["phrases"]
+            write_json(FRESH, r["phrases"])
 
     def walk_phrase(s):
         pool = (s.fresh or []) + PHRASES
@@ -249,10 +273,11 @@ class PetSmart:
             if y.get("games"):
                 g, t = max(y["games"].items(), key=lambda x: x[1])
                 parts.append(f"Вчера ты больше всего играл в {g} — {fmt_secs(t)}.")
-            if y.get("learned"):
-                parts.append(f"За ночь я выучил {y['learned']} новых команд.")
             if y.get("summary"):
                 parts.append(y["summary"])
+        if s.learn_status():                             # R3: «понял N, подтверди» вместо «выучил N»
+            parts.append(s.learn_status())
+            s.root.after(9000, s.learn_offer)
         s.stats.poll()
         if s.stats.disk_free is not None and s.stats.disk_free < 20:
             parts.append(f"На диске C осталось всего {s.stats.disk_free:.0f} ГБ.")
@@ -261,13 +286,8 @@ class PetSmart:
     def smart_tick(s):
         """Раз в 10 секунд: игры, подсказки, смена дня, утренняя сводка."""
         s.track_game(10)
-        if s.day.get("date") != today() and not getattr(s, "closing", False):
-            s.closing = True
-
-            def go():
-                s.close_day()
-                s.closing = False
-            threading.Thread(target=go, daemon=True).start()
+        if s.day.get("date") != today() and not s.closing:
+            s.start_close_day()
         if s.clock > 20 and not getattr(s, "alive_marked", False):
             s.alive_marked = True
             from .update import mark_alive
@@ -278,9 +298,12 @@ class PetSmart:
             s.prefs["weekly_last"] = time.time()          # раз в неделю: что узнал, что починил, что предлагаю
             s.save()
             s.weekly_report()
+        thinking_night = s.closing and s.clock - s.closing_t < 120   # D8: даю разбору дня до 2 минут
         if (s.morning_due and time.localtime().tm_hour >= 5 and s.clock > 8 and not s.gaming and not s.busy
-                and s.on("morning") and not s.quiet_now() and "name" in s.ob["done"]):
+                and s.on("morning") and not s.quiet_now() and "name" in s.ob["done"] and not thinking_night):
             s.morning()
+        elif not s.morning_due and not s.closing and s.clock > 30:
+            s.learn_offer()                              # не успел к сводке — «я понял…» в свободную минуту
         if not s.busy and not s.gaming:
             if s.on("hints") and not s.quiet_now():
                 (s.on("game_talk") and s.diablo_hint()) or s.hints()

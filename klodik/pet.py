@@ -27,10 +27,11 @@ from .pet_soul import PetSoul
 from .pet_desk import PetDesk
 from .pet_play import PetPlay
 from .pet_link import PetLink
+from .pet_learn import PetLearn
 
 
 # ---------- сам Клодик ----------
-class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, PetBrain, PetScenes, PetFun, PetPC, PetSmart, PetTasks, PetMind,
+class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, PetBrain, PetScenes, PetFun, PetPC, PetSmart, PetTasks, PetMind,
           PetWorld, PetTalk, PetActions):
     def __init__(s, root, claude=None, fx=None, windows=list_windows, plats=platforms, frame=frame_rect):
         s.root, s.claude, s.fx, s.windows = root, claude or s.think, fx or Effects(), windows
@@ -72,6 +73,7 @@ class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, P
         s.access_level, s.pin, s.profile, s.prefs, s.ignore_ai_until = None, "", {}, {}, 0.0
         s.load()
         s.safety_load()
+        s.learn_load()
         s.tasks_load()
         s.smart_load()
         s.pc_load()
@@ -300,6 +302,17 @@ class Pet(PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, P
                 s.show_thought(text)
             elif kind == "fact":
                 s.remember(text, quiet=True)
+            elif kind == "propose":                         # фон предложил — в память только после «да»
+                s.propose(*text)
+            elif kind == "guesses":
+                s.on_guesses(text)
+            elif kind == "day_done":
+                s.on_day_done(text)
+            elif kind == "close_end":
+                s.closing = False
+            elif kind == "dream":                           # сон пришёл из фона — душу пишет только главный поток
+                s.soul["dreams"] = (s.soul["dreams"] + [text])[-60:]
+                s.soul_save()
             elif kind in ("clip_copy", "clip_say"):
                 s.clip_result(kind, text)
             elif kind == "files":

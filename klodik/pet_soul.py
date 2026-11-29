@@ -149,8 +149,7 @@ class PetSoul:
                 out = s.llm("Ты Клодик. Опиши свой сон одним-двумя короткими смешными предложениями, по-русски, "
                             "без личных данных владельца.", f"Мои причуды: {'; '.join(s.soul['quirks'])}.", 80)
                 if out:
-                    s.soul["dreams"] = (s.soul["dreams"] + [{"d": today, "t": out.strip()}])[-60:]
-                    s.soul_save()
+                    s.answers.put(("dream", {"d": today, "t": out.strip()}))
             except (OSError, ValueError, KeyError):
                 pass
         threading.Thread(target=go, daemon=True).start()

@@ -44,6 +44,8 @@ def selftest():
     from . import pet_soul
     from .pet_soul import idle_seconds
     pet_soul.SOUL = os.path.join(tmp_dir, "soul.json")
+    from . import pet_learn
+    pet_learn.PROPOSALS = os.path.join(tmp_dir, "learn_proposals.json")
     from . import pet_desk, pet_play
     for n in ("COSTUMES", "GNOTES"):
         setattr(pet_play, n, os.path.join(tmp_dir, n.lower() + ".json"))
@@ -189,20 +191,62 @@ def selftest():
     for _ in range(50):
         time.sleep(0.02)
         run(0.05)
-    assert [f["fact"] for f in p.memory] == ["любит котиков"], p.memory
+    assert not p.memory, p.memory                                # D7: из болтовни — только предложение, не память
+    cat = [x for x in p.learner.pending if x["kind"] == "fact"]
+    assert [x["text"] for x in cat] == ["любит котиков"] and "разговор" in cat[0]["source"], p.learner.pending
+    p.learn_reply(cat[0]["id"], "yes")
+    assert [f["fact"] for f in p.memory] == ["любит котиков"] and not p.learner.pending, p.memory
     p.send("как дела")
     settle()
     assert "любит котиков" in asked[-1], asked[-1]               # мозги видят, что я о тебе знаю
     # итоги дня: дневник, свежие фразы, самообучение на непонятых фразах
+    calls, real_llm = [], p.llm
+    p.llm = lambda system, prompt, tokens=400: (calls.append("guess" if "искажённая" in prompt else "day"),
+                                                 real_llm(system, prompt, tokens))[1]
     p.day = {"date": "2026-01-01", "cmds": {"сделай громче": 3}, "fails": ["громкость в верх"], "chat": 2,
              "games": {"dota2": 3600}}
-    p.close_day()
+    p.start_close_day()
+    assert p.day["date"] == pet_smart.today() and p.closing          # T1: новый день — сразу, до долгих вызовов модели
+    p.day_note("cmd", "открой стим")
+    for _ in range(200):
+        time.sleep(0.01)
+        run(0.05)
+        if not p.closing:
+            break
+    assert not p.closing and p.day["cmds"] == {"открой стим": 1}, p.day   # событие нового дня не потерялось
+    assert calls[0] == "guess", calls                                   # D8: догадки раньше итога дня
+    p.llm = real_llm
     diary = pet_tasks.read_json(pet_smart.DIARY, [])
-    assert diary[-1]["summary"].startswith("Хороший") and diary[-1]["learned"] == 1, diary
-    assert p.learned.get("громкость в верх") == "сделай громче" and p.fresh == ["Опять Дота?", "Я выспался, а ты?"]
-    assert p.day["date"] == pet_smart.today() and p.walk_phrase()
+    assert diary[-1]["summary"].startswith("Хороший") and diary[-1]["guessed"] == 1, diary   # R3: итог дня на месте
+    assert p.fresh == ["Опять Дота?", "Я выспался, а ты?"] and p.walk_phrase()               # R3: фразы на месте
+    assert "громкость в верх" not in p.learned, p.learned               # D9: без «да» не выучено
+    guess = [x for x in p.learner.pending if x["kind"] == "phrase"]
+    assert guess and guess[0]["extra"] == {"heard": "громкость в верх", "cmd": "сделай громче"}, p.learner.pending
     p.morning()
-    assert "dota2" in p.bubble.l.cget("text") and "выучил 1" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    t = p.bubble.l.cget("text")
+    assert "dota2" in t and "понял 1" in t and "выучил" not in t, t      # R3: «понял N, подтверди»
+    p.day.pop("learn_offered", None)
+    assert p.learn_offer() and p.learn_current and p.learn_win
+    p.send("да")
+    assert p.learned.get("громкость в верх") == "сделай громче" and not p.learner.pending, p.learned
+    assert p.learn_win is None
+    # отказ запоминается, повтор не предлагается; «потом» живёт неделю
+    assert p.propose("fact", "любит пиццу", "тест")
+    p.learn_reply(p.learner.pending[-1]["id"], "no")
+    assert not p.propose("fact", "любит пиццу", "тест") and not p.learner.pending
+    old = pet_learn.Learner(os.path.join(tmp_dir, "lp_old.json"), today=lambda: "2026-01-10")
+    old.add("fact", "любит море", "тест")
+    old.today = lambda: "2026-01-20"
+    assert old.expire() == 1 and not old.pending
+    many = pet_learn.Learner(os.path.join(tmp_dir, "lp_many.json"))
+    for i in range(30):
+        many.add("fact", f"факт номер {i} про разные вещи {'x' * i}", "тест")
+    assert len(many.take(pet_learn.MORNING_MAX)) == 3
+    # R2: сон приходит через очередь, душу пишет главный поток
+    n_dreams = len(p.soul["dreams"])
+    p.answers.put(("dream", {"d": pet_smart.today(), "t": "летал на печеньке"}))
+    run(0.1)
+    assert len(p.soul["dreams"]) == n_dreams + 1 and pet_tasks.read_json(pet_soul.SOUL, {})["dreams"][-1]["t"] == "летал на печеньке"
     p.game_t, p.hinted = 4 * 3600, {}
     p.hints()
     assert "3 часа" in p.bubble.l.cget("text")
