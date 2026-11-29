@@ -260,27 +260,26 @@ class PetSoul:
 
     # --- окно «Душа Клодика» ---
     def soul_window(s):
-        w = tk.Toplevel(s.root)
-        w.title("Душа Клодика")
-        w.attributes("-topmost", True)
-        w.configure(bg=PAPER, padx=12, pady=10)
-        so = s.soul
-        tk.Label(w, text=f"{so['bio']}\nДень рождения: {so['born']} · уровень {so['level']} ({so['xp']}/{100 * so['level']} опыта)\n"
-                         f"Причуды: {'; '.join(so['quirks'])}\nЦели: {'; '.join(so['goals'])}\n"
-                         f"Любимое: {', '.join(f'{k} — {v}' for k, v in so['favorites'].items()) or 'пока не выбрал'}",
-                 bg=PAPER, fg=INK, justify="left", wraplength=560, font=("Segoe UI", 10)).pack(anchor="w")
-        tk.Label(w, text="Черты (двигай — Клодик поменяет характер):", bg=PAPER, fg=DARK,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
+        from . import device
+        win = device.Win(s.root, "Душа Клодика")
+        w, so = win.top, s.soul
+        device.screen(lambda **k: tk.Label(win.body, justify="left", wraplength=600, anchor="w", padx=6, pady=4, **k),
+                      text=f"{so['bio']}\nДень рождения: {so['born']} · уровень {so['level']} "
+                           f"({so['xp']}/{100 * so['level']} опыта)\nПричуды: {'; '.join(so['quirks'])}\n"
+                           f"Цели: {'; '.join(so['goals'])}\nЛюбимое: "
+                           f"{', '.join(f'{k} — {v}' for k, v in so['favorites'].items()) or 'пока не выбрал'}"
+                      ).pack(anchor="w", fill="x")
+        device.heading(win.body, "Черты (двигай — Клодик поменяет характер)")
         for k in list(so["traits"]):
-            row = tk.Frame(w, bg=PAPER)
+            row = tk.Frame(win.body, bg=device.GR[0])
             row.pack(fill="x")
-            tk.Label(row, text=k, width=12, anchor="w", bg=PAPER).pack(side="left")
+            tk.Label(row, text=k, width=12, anchor="w", bg=device.GR[0], fg=device.CAP,
+                     font=(device.UI, 10)).pack(side="left")
             v = tk.IntVar(value=so["traits"][k])
-            sc = tk.Scale(row, from_=0, to=100, orient="horizontal", variable=v, length=300, bg=PAPER, showvalue=True)
-            sc.pack(side="left")
-            sc.bind("<ButtonRelease-1>", lambda e, k=k, v=v: (so["traits"].__setitem__(k, v.get()), s.soul_save()))
-        tk.Label(w, text="Мой дневник (последнее):", bg=PAPER, fg=DARK, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
-        box = tk.Listbox(w, width=90, height=10, font=("Segoe UI", 9))
+            device.slider(row, v, 0, 100, 320).bind(
+                "<ButtonRelease-1>", lambda e, k=k, v=v: (so["traits"].__setitem__(k, v.get()), s.soul_save()))
+        device.heading(win.body, "Мой дневник (последнее)")
+        box = device.screen_list(win.body, 90, 10)
         box.pack(fill="both", expand=True)
         for e in reversed(so["diary"][-60:]):
             box.insert("end", f"{e['d']}  {e['t']}")
@@ -294,8 +293,8 @@ class PetSoul:
                 w.destroy()
                 s.say("Начинаю жизнь с чистого листа!", 3, speak=True)
             s.gate("soul_reset", "сбросить душу Клодика (характер, дневник, сны, уровень)", ok)
-        tk.Button(w, text="Сбросить душу", command=reset, relief="flat").pack(anchor="w", pady=(6, 0))
-        return w
+        device.Key(win.body, "Сбросить душу", reset).pack(anchor="w", pady=(10, 0))
+        return win.done()
 
     def soul_command(s, seg):
         if re.search(r"(?:покажи|открой)\s+(?:свою\s+)?душу|твой дневник|о себе расскажи|расскажи о себе", seg):

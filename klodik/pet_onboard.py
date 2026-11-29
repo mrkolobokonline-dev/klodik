@@ -197,25 +197,14 @@ class PetOnboard:
 
     def ob_entry(s, label, value="", secret=False, width=34):
         tk.Label(s.ob_body, text=label, bg=s.ob_bg, fg=s.ob_fg, font=(device.UI, 9)).pack(anchor="w")
-        e = tk.Entry(s.ob_body, width=width, font=(device.UI, 11), show="•" if secret else "", relief="flat",
-                     bg=device.CAP, fg=device.INK, insertbackground=device.INK, highlightthickness=2,
-                     highlightbackground=device.CAP_SHADOW, highlightcolor=device.COBALT)
+        e = device.entry(s.ob_body, width, secret)
         e.insert(0, value)
         e.pack(anchor="w", pady=(0, 6))
         return e
 
     def ob_radio(s, options, default):
-        """Выбор — ряд клавиш-сегментов: выбранная кобальтовая. Короткие — в строку, длинные — столбиком."""
         var = tk.StringVar(value=default)
-        row = tk.Frame(s.ob_body, bg=s.ob_bg)
-        row.pack(anchor="w", fill="x", pady=(0, 6))
-        horiz = sum(len(v) for _, v in options) <= 44
-        for k, v in options:
-            tk.Radiobutton(row, text=v, value=k, variable=var, indicatoron=False, relief="flat", bd=0, offrelief="flat",
-                           bg=s.ob_dev.mold, fg="white", selectcolor=device.COBALT, activebackground=s.ob_dev.hi,
-                           activeforeground="white", font=(device.UI, 10), padx=12, pady=5, cursor="hand2",
-                           anchor="w").pack(side="left" if horiz else "top", fill="none" if horiz else "x",
-                                            padx=(0, 6), pady=2)
+        device.segments(s.ob_body, options, var, kind="orange", cols=None if len(options) < 5 else 1)
         return var
 
     def ob_next(s):

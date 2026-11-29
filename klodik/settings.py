@@ -1,7 +1,7 @@
-"""Окно настроек Клодика: вкладки Голос, Характер, Мозг, Режимы, Память, Команды."""
-from tkinter import ttk
-
+"""Окно настроек Клодика (графитовый девайс, DESIGN.md): вкладки Голос, Характер, Мозг, Режимы, Память, Команды."""
 from .common import *  # noqa: F401,F403
+from . import device
+from .device import heading, note, segments, toggle, slider, screen_list, entry, Key
 from .apps import save_learned
 from .voice import VOICES
 from .pet_fun import PERSONAS
@@ -24,64 +24,55 @@ HELP = """Позвать: «Клодик» (или зажми правый Ctrl)
 Характер: будь дерзким / пиратом / как Джарвис / добрым · потанцуй · надень корону · включи снег
 Голос: говори тише/громче · смени голос на Руслана · молчи · говори вслух · подстройся под мой голос
 Ещё: покорми · мячик · позови друга · сфоткай · как там комп · иди спать · ко мне"""
+BG = device.GR[0]
 
 
 def open_settings(p):
     if getattr(p, "settings_win", None) and p.settings_win.winfo_exists():
         return p.settings_win.lift()
-    w = p.settings_win = tk.Toplevel(p.root)
-    w.title("Клодик — настройки")
-    w.attributes("-topmost", True)
-    w.configure(bg=PAPER, padx=10, pady=10)
-    nb = ttk.Notebook(w)
-    nb.pack(fill="both", expand=True)
+    win = device.Win(p.root, "Настройки")
+    tabs, pages = tk.StringVar(win.top, value="Голос"), {}
+    win.top.tabs_var = tabs                          # держим ссылку: иначе переменная умрёт и вкладка «погаснет»
+    names = ("Голос", "Характер", "Мозг", "Режимы", "Память", "Команды")
+    segments(win.body, [(n, n) for n in names], tabs, lambda n: pages[n].tkraise(), cols=6)
+    stack = tk.Frame(win.body, bg=BG)
+    stack.pack(fill="both", expand=True, pady=(6, 0))
 
-    def tab(name):
-        f = tk.Frame(nb, bg=PAPER, padx=14, pady=10)
-        nb.add(f, text=name)
+    def tab(name):                                   # все вкладки в одной клетке — окно по размеру самой большой
+        f = pages[name] = tk.Frame(stack, bg=BG)
+        f.grid(row=0, column=0, sticky="nsew")
         return f
-
-    def title(f, text):
-        tk.Label(f, text=text, bg=PAPER, fg=INK, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(6, 2))
 
     # Голос
     f = tab("Голос")
-    tk.Checkbutton(f, text="Слушать «Клодик» (микрофон, офлайн)", variable=p.listen_var, bg=PAPER,
-                   command=lambda: p.set_listen(p.listen_var.get())).pack(anchor="w")
-    tk.Checkbutton(f, text="Говорить вслух", variable=p.tts_var, bg=PAPER,
-                   command=lambda: p.set_tts(p.tts_var.get())).pack(anchor="w")
-    title(f, "Голос Клодика")
-    for k, v in VOICES.items():
-        tk.Radiobutton(f, text=v, value=k, variable=p.voice_var, bg=PAPER, command=lambda k=k: p.set_voice(k)).pack(anchor="w")
-    title(f, "Громкость голоса")
-    sc = tk.Scale(f, from_=10, to=100, orient="horizontal", variable=p.vol_var, bg=PAPER, length=260)
-    sc.pack(anchor="w")
-    sc.bind("<ButtonRelease-1>", lambda e: p.set_volume(p.vol_var.get()))
-    tk.Button(f, text="Подстроить уши под мой голос", command=p.calibrate, relief="flat", bg=ORANGE, fg="white",
-              padx=10).pack(anchor="w", pady=(10, 0))
-    tk.Label(f, text="Говорить без имени: зажми правый Ctrl.", bg=PAPER, fg=DARK).pack(anchor="w", pady=(6, 0))
+    toggle(f, "Слушать «Клодик» (микрофон, офлайн)", p.listen_var, lambda: p.set_listen(p.listen_var.get()))
+    toggle(f, "Говорить вслух", p.tts_var, lambda: p.set_tts(p.tts_var.get()))
+    heading(f, "Голос Клодика")
+    segments(f, list(VOICES.items()), p.voice_var, p.set_voice)
+    heading(f, "Громкость голоса")
+    row = tk.Frame(f, bg=BG)
+    row.pack(anchor="w")
+    slider(row, p.vol_var, 10, 100, 280).bind("<ButtonRelease-1>", lambda e: p.set_volume(p.vol_var.get()))
+    Key(f, "Подстроить уши под мой голос", p.calibrate).pack(anchor="w", pady=(12, 0))
+    note(f, "Говорить без имени: зажми правый Ctrl.")
 
     # Характер
     f = tab("Характер")
-    title(f, "Характер")
-    for k, (name, _, _) in PERSONAS.items():
-        tk.Radiobutton(f, text=name, value=k, variable=p.persona_var, bg=PAPER,
-                       command=lambda k=k: p.set_persona(k)).pack(anchor="w")
-    title(f, "Гардероб")
-    for k, v in HATS.items():
-        tk.Radiobutton(f, text=v, value=k, variable=p.hat_var, bg=PAPER, command=lambda k=k: p.set_hat(k)).pack(anchor="w")
+    heading(f, "Характер")
+    segments(f, [(k, v[0]) for k, v in PERSONAS.items()], p.persona_var, p.set_persona)
+    heading(f, "Гардероб")
+    segments(f, list(HATS.items()), p.hat_var, p.set_hat)
 
     # Мозг
     f = tab("Мозг")
-    title(f, "Чем Клодик болтает")
-    for k, v in BRAINS.items():
-        tk.Radiobutton(f, text=v, value=k, variable=p.brain_var, bg=PAPER, command=lambda k=k: p.set_brain(k)).pack(anchor="w")
-    tk.Label(f, text="Команды (открыть, напомнить, посчитать…) работают без ИИ и без интернета.",
-             bg=PAPER, fg=DARK, wraplength=380, justify="left").pack(anchor="w", pady=(8, 0))
+    heading(f, "Чем Клодик болтает")
+    segments(f, list(BRAINS.items()), p.brain_var, p.set_brain, cols=1)
+    note(f, "Команды (открыть, напомнить, посчитать…) работают без ИИ и без интернета.")
 
     # Режимы
     f = tab("Режимы")
-    lb = tk.Listbox(f, width=60, height=8)
+    heading(f, "Режимы: одна фраза — несколько команд")
+    lb = screen_list(f, 70, 8)
     lb.pack(fill="x")
 
     def fill_modes():
@@ -96,24 +87,23 @@ def open_settings(p):
             del p.modes[list(p.modes)[sel[0]]]
             write_json(MODES, p.modes)
             fill_modes()
-    tk.Button(f, text="Удалить выбранный", command=del_mode, relief="flat").pack(anchor="w", pady=4)
-    row = tk.Frame(f, bg=PAPER)
+    Key(f, "Удалить выбранный", del_mode).pack(anchor="w", pady=6)
+    row = tk.Frame(f, bg=BG)
     row.pack(fill="x", pady=(6, 0))
-    name, cmds = tk.Entry(row, width=12), tk.Entry(row, width=40)
+    name, cmds = entry(row, 12), entry(row, 36)
     name.insert(0, "название")
     cmds.insert(0, "открой steam, открой discord")
     name.pack(side="left")
-    cmds.pack(side="left", padx=4)
-    tk.Button(row, text="Добавить", relief="flat", bg=ORANGE, fg="white",
-              command=lambda: (p.save_mode(name.get(), cmds.get()), fill_modes())).pack(side="left")
+    cmds.pack(side="left", padx=6)
+    Key(row, "Добавить", lambda: (p.save_mode(name.get(), cmds.get()), fill_modes()), main=True).pack(side="left")
 
     # Память
     f = tab("Память")
-    title(f, "Что я знаю о тебе")
-    mem = tk.Listbox(f, width=60, height=7)
+    heading(f, "Что я знаю о тебе")
+    mem = screen_list(f, 70, 7)
     mem.pack(fill="x")
-    title(f, "Выученные фразы (как я тебя понимаю)")
-    lrn = tk.Listbox(f, width=60, height=6)
+    heading(f, "Выученные фразы (как я тебя понимаю)")
+    lrn = screen_list(f, 70, 5)
     lrn.pack(fill="x")
 
     def fill_mem():
@@ -139,15 +129,18 @@ def open_settings(p):
             p._vocab = None
             save_learned(p.learned)
             fill_mem()
-    row = tk.Frame(f, bg=PAPER)
-    row.pack(anchor="w", pady=4)
-    tk.Button(row, text="Забыть факт", command=del_fact, relief="flat").pack(side="left")
-    tk.Button(row, text="Забыть фразу", command=del_learned, relief="flat").pack(side="left", padx=4)
+    row = tk.Frame(f, bg=BG)
+    row.pack(anchor="w", pady=6)
+    Key(row, "Забыть факт", del_fact).pack(side="left")
+    Key(row, "Забыть фразу", del_learned).pack(side="left", padx=6)
 
     # Команды
     f = tab("Команды")
-    t = tk.Text(f, width=92, height=20, wrap="word", font=("Segoe UI", 9), bg="white", relief="flat")
+    t = device.screen(lambda **k: tk.Text(f, width=86, height=19, wrap="word", **k))
     t.insert("1.0", HELP)
     t.config(state="disabled")
-    t.pack(fill="both", expand=True)
-    return w
+    t.pack(fill="both", expand=True, pady=(6, 0))
+
+    pages["Голос"].tkraise()
+    p.settings_win = win.done()
+    return p.settings_win

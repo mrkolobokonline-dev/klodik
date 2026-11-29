@@ -119,18 +119,15 @@ class PetSafety:
 
     # --- журнал ---
     def journal_window(s):
-        w = tk.Toplevel(s.root)
-        w.title("Журнал действий Клодика")
-        w.attributes("-topmost", True)
-        w.configure(bg=PAPER, padx=10, pady=10)
-        tk.Label(w, text="Что Клодик делал, по чьей просьбе и чем кончилось (последние 200):", bg=PAPER,
-                 fg=INK, font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        box = tk.Listbox(w, width=120, height=24, font=("Consolas", 9))
-        box.pack(fill="both", expand=True, pady=(6, 0))
+        from . import device
+        win = device.Win(s.root, "Журнал действий")
+        device.note(win.body, "Что Клодик делал, по чьей просьбе и чем кончилось (последние 200):", wrap=800)
+        box = device.screen_list(win.body, 120, 24)
+        box.pack(fill="both", expand=True, pady=(8, 0))
         for e in reversed(read_journal()):
             box.insert("end", f"{e['t']}  {e['action']:<14} {e['target'][:40]:<40} {e['result'][:24]:<24} "
                               f"[{e['by']}] {e['reason'][:50]}")
-        return w
+        return win.done()
 
     def safety_command(s, seg):
         if re.match(r"^(?:стоп|стой|остановись|хватит всё|отмена всего|прекрати)$", seg):

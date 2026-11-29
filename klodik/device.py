@@ -344,6 +344,137 @@ class MenuView:
             s.pick(sub, i)
 
 
+# ---------- повседневные окна (настройки, «Душа», журнал): графитовый корпус + виджеты в его стиле ----------
+GR = SHELL["graphite"]
+DIM = "#a8a397"                                    # второстепенные надписи на графите
+
+
+class Win:
+    """Окно-девайс под содержимое: наполняешь .body, потом .done() — корпус обтянет его по размеру."""
+    def __init__(s, master, title, kind="graphite"):
+        s.kind, s.title = kind, title
+        s.top = tk.Toplevel(master)
+        s.top.title(title)
+        s.body = tk.Frame(s.top, bg=SHELL[kind][0])
+
+    def done(s):
+        s.top.update_idletasks()
+        w, h = s.body.winfo_reqwidth() + 48, s.body.winfo_reqheight() + 84
+        d = s.d = Device(s.top, w, h, s.kind, radius=22)
+        klodik(d.c, 24, 20, 2)
+        d.c.create_text(64, 30, text=s.title, anchor="w", fill=d.label, font=(UI, 12))
+        d.key(w - 58, 16, 36, 28, "✕", s.top.destroy, color=d.mold, slab="#161514", fg=CAP, size=9)
+        d.c.create_window(24, 60, anchor="nw", window=s.body)
+        s.body.tkraise()
+        d.center()
+        return s.top
+
+
+def heading(parent, text, bg=GR[0], fg=CAP):
+    lab = tk.Label(parent, text=text, bg=bg, fg=fg, font=(UI, 11), anchor="w")
+    lab.pack(anchor="w", pady=(8, 3))
+    return lab
+
+
+def note(parent, text, wrap=420, bg=GR[0], fg=DIM):
+    lab = tk.Label(parent, text=text, bg=bg, fg=fg, font=(UI, 9), wraplength=wrap, justify="left")
+    lab.pack(anchor="w", pady=(4, 0))
+    return lab
+
+
+def screen(widget, **kw):
+    """Список/текст/надпись на «экранчике»: стекло LCD, рамка-bezel, моно-шрифт."""
+    return widget(font=(MONO, 9), bg=LCD, fg=INK, relief="flat", bd=0, highlightthickness=8,
+                  highlightbackground=BEZEL, highlightcolor=BEZEL, **kw)
+
+
+def screen_list(parent, width, height):
+    return screen(lambda **k: tk.Listbox(parent, width=width, height=height, selectbackground=INK,
+                                         selectforeground=LCD, activestyle="none", **k))
+
+
+def segments(parent, options, var, command=None, kind="graphite", cols=None):
+    """Выбор клавишами-сегментами: выбранная — кобальт. Короткие — в строку, длинные — столбцами."""
+    shell, mold, hi, _ = SHELL[kind]
+    row = tk.Frame(parent, bg=shell)
+    row.pack(anchor="w", fill="x", pady=(0, 6))
+    horiz = sum(len(v) for _, v in options) <= 44
+    cols = cols or (len(options) if horiz else 2 if len(options) > 4 else 1)
+    for n, (k, v) in enumerate(options):
+        b = tk.Radiobutton(row, text=v, value=k, variable=var, indicatoron=False, relief="flat", bd=0, offrelief="flat",
+                           bg=mold, fg="white", selectcolor=COBALT, activebackground=hi, activeforeground="white",
+                           font=(UI, 10), padx=12, pady=5, cursor="hand2", anchor="w",
+                           command=(lambda k=k: command(k)) if command else None)
+        b.grid(row=n // cols, column=n % cols, sticky="w" if horiz else "we", padx=(0, 6), pady=2)
+    return row
+
+
+def toggle(parent, text, var, command=None, kind="graphite"):
+    """Тумблер-сегмент: включено — кобальт."""
+    shell, mold, hi, _ = SHELL[kind]
+    b = tk.Checkbutton(parent, text=text, variable=var, indicatoron=False, relief="flat", bd=0, offrelief="flat",
+                       bg=mold, fg="white", selectcolor=COBALT, activebackground=hi, activeforeground="white",
+                       font=(UI, 10), padx=12, pady=5, cursor="hand2", anchor="w", command=command)
+    b.pack(anchor="w", fill="x", pady=2)
+    return b
+
+
+class Slider(tk.Canvas):
+    """Ползунок: дорожка-bezel, заливка кобальтом, колпачок-ручка, число на маленьком экранчике.
+    Значение — в var; отпускание (<ButtonRelease-1>) оставлено вызывающему коду."""
+    def __init__(s, parent, var, a, b, length=300, kind="graphite"):
+        super().__init__(parent, width=length + 52, height=30, bg=SHELL[kind][0], highlightthickness=0, cursor="hand2")
+        s.var, s.a, s.b, s.L = var, a, b, length
+        for ev in ("<Button-1>", "<B1-Motion>"):
+            super().bind(ev, s._set, add="+")
+        s.draw()
+
+    def _set(s, e):
+        s.var.set(round(s.a + (s.b - s.a) * max(0, min(1, (e.x - 11) / (s.L - 22)))))
+        s.draw()
+
+    def draw(s):
+        s.delete("all")
+        x = 11 + (s.L - 22) * (s.var.get() - s.a) / (s.b - s.a)
+        rrect(s, 0, 9, s.L, 21, 6, fill=BEZEL, outline="")
+        rrect(s, 3, 12, max(x, 9), 18, 3, fill=COBALT, outline="")
+        rrect(s, x - 11, 6, x + 11, 28, 6, fill=CAP_SHADOW, outline="")
+        rrect(s, x - 11, 4, x + 11, 24, 6, fill=CAP, outline="")
+        rrect(s, s.L + 8, 4, s.L + 50, 26, 6, fill=LCD, outline="")
+        s.create_text(s.L + 29, 15, text=str(s.var.get()), fill=INK, font=(MONO, 9, "bold"))
+
+
+def slider(parent, var, a, b, length=300, kind="graphite"):
+    sc = Slider(parent, var, a, b, length, kind)
+    sc.pack(anchor="w", side="left", pady=2)
+    return sc
+
+
+def entry(parent, width, secret=False):
+    """Поле ввода — светлая «лента», рамка загорается кобальтом при вводе."""
+    return tk.Entry(parent, width=width, font=(UI, 11), show="•" if secret else "", relief="flat",
+                    bg=CAP, fg=INK, insertbackground=INK, highlightthickness=2,
+                    highlightbackground=CAP_SHADOW, highlightcolor=COBALT)
+
+
+class Key(tk.Canvas):
+    """Клавиша-виджет для обычной раскладки (pack/grid): колпачок на плите, нажимается на 4 px."""
+    def __init__(s, parent, text, command, main=False, bg=GR[0]):
+        import tkinter.font as tkfont
+        w, h = tkfont.Font(family=UI, size=10).measure(text) + 28, 30
+        super().__init__(parent, width=w, height=h + 5, bg=bg, highlightthickness=0, cursor="hand2")
+        color, slab, fg = (COBALT, COBALT_SLAB, "white") if main else (CAP, CAP_SHADOW, INK)
+        rrect(s, 0, 5, w, h + 5, 9, fill=slab, outline="")
+        rrect(s, 0, 0, w, h, 9, fill=color, outline="", tags="cap")
+        s.create_text(w / 2, h / 2, text=text, fill=fg, font=(UI, 10), tags="cap")
+        s.command = command
+        s.bind("<ButtonPress-1>", lambda _: s.move("cap", 0, 4))
+        s.bind("<ButtonRelease-1>", lambda _: (s.move("cap", 0, -4), s.after(60, command)))
+
+    def invoke(s):
+        s.command()
+
+
 def say(d, text, color=INK):
     """Строка состояния на экранчике (ошибки — тем же экраном, без всплывающих окон)."""
     lx1, ly1 = d.lcd_box[:2]
