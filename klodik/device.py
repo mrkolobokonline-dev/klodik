@@ -1,7 +1,24 @@
 """«Карманный девайс» — дизайн-система окон Клодика (DESIGN.md): окно без рамки Windows — это корпус гаджета,
 внутри экранчик-LCD, где живёт Клодик, аппаратные переключатели и клавиши, которые нажимаются.
 Всё рисуется на Canvas: скругления — сглаженные многоугольники, объём — слои со сдвигом (без альфы и размытия)."""
+import os
 import tkinter as tk
+
+FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fonts")
+
+
+def load_fonts():
+    """Onest и JetBrains Mono (OFL, лежат в data/fonts и едут в exe) — только для этого процесса (FR_PRIVATE),
+    в систему не ставим. Не вышло — остаёмся на системных шрифтах."""
+    try:
+        import ctypes
+        return all(ctypes.windll.gdi32.AddFontResourceExW(os.path.join(FONTS, f), 0x10, 0)
+                   for f in ("Onest.ttf", "JetBrainsMono.ttf"))
+    except (OSError, AttributeError):
+        return False
+
+
+_OWN_FONTS = load_fonts()
 
 KEY = "#ff00fe"                                  # цвет-прозрачность вокруг корпуса
 SHELL = {"orange": ("#d97757", "#9e4e33", "#f2a685", "#3a1f14"),   # корпус, литая тень, блик, надписи
@@ -10,8 +27,8 @@ LCD, LCD_SHADE, INK, INK_DIM = "#a9b394", "#8e987a", "#1e2819", "#97a182"
 CAP, CAP_SHADOW = "#ece7dd", "#b8b1a3"
 COBALT, COBALT_SLAB = "#2c55d1", "#1c3a94"
 BEZEL = "#2b2927"
-UI = "Segoe UI Variable Text Semibold"        # shortcut: системный шрифт вместо Onest, пока Onest не вшит в exe
-MONO = "Consolas"                              # shortcut: вместо JetBrains Mono, пока не вшит
+UI = "Onest SemiBold" if _OWN_FONTS else "Segoe UI Variable Text Semibold"     # надписи на корпусе и клавишах
+MONO = "JetBrains Mono" if _OWN_FONTS else "Consolas"                          # всё на экранчике
 
 
 def rrect(c, x1, y1, x2, y2, r, **kw):

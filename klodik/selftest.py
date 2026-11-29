@@ -907,6 +907,8 @@ def selftest():
     assert p.link_command("что ты умеешь") and p.link_command("импорт настроек") and p.link_command("профиль ночь")
     # дизайн «Карманный девайс»: окно установки собирается, переключатели и прогресс работают
     from . import device
+    import tkinter.font as tkfont
+    assert device._OWN_FONTS and device.UI in tkfont.families() and device.MONO in tkfont.families()   # шрифты вшиты
     top = tk.Toplevel(root)
     got = []
     dv = device.installer_view(top, lambda d, *a: got.append(a), top.destroy, have_ai=False)
