@@ -339,18 +339,18 @@ def selftest():
     for _ in range(30):
         if not p.ob_win.winfo_exists():
             break
-        btns = {b.cget("text"): b for b in p.ob_btns.winfo_children()}
+        btns = p.ob_keys                               # клавиши девайса: подпись → команда
         if "Дальше" in btns:                                     # шаг «имя»
             ents = [e for e in p.ob_body.winfo_children() if isinstance(e, tk.Entry)]
             ents[0].delete(0, "end")
             ents[0].insert(0, "Олексій")
-            btns["Дальше"].invoke()
+            btns["Дальше"]()
             continue
         sid = p.ob_todo[p.ob_i]["id"] if p.ob_i < len(p.ob_todo) else "finish"
         if sid == "gemini_key":
             [e for e in p.ob_body.winfo_children() if isinstance(e, tk.Entry)][0].insert(0, "test-key")
         label = "Готово" if "Готово" in btns else want.get(sid, "Позже")
-        btns[label].invoke()
+        btns[label]()
     assert not p.ob_win.winfo_exists(), "мастер не дошёл до конца"
     assert p.addr() == "Олексію" and p.profile["forms"]["genitive"] == "Олексія", p.profile
     assert p.ob["done"]["name"] == "yes" and p.ob["done"]["ollama"] == "later" and p.ob["done"]["seed_memory"] == "yes"

@@ -11,6 +11,7 @@ from .sprites import *  # noqa: F401,F403
 from .decline import decline, guess_lang
 from .policy import LEVELS, PKG_DATA, recycle
 from .pet_tasks import read_json, write_json
+from . import device
 
 ONBOARD = os.path.join(DATA_DIR, "onboarding.json")
 ENV = os.path.join(DATA_DIR, ".env")
@@ -129,33 +130,65 @@ class PetOnboard:
             return s.say("Всё уже подключено или отвечено. Поменять можно в настройках.", 4, speak=True)
         w = s.ob_win = tk.Toplevel(s.root)
         w.title("Знакомство с Клодиком")
-        w.attributes("-topmost", True)
-        w.configure(bg=PAPER, padx=22, pady=16)
-        w.resizable(False, False)
-        s.ob_icon = klodik_photo_small()
-        tk.Label(w, image=s.ob_icon, bg=PAPER).pack()
-        s.ob_q = tk.Label(w, text="", bg=PAPER, fg=INK, font=("Segoe UI", 13, "bold"), wraplength=440, justify="center")
-        s.ob_q.pack(pady=(6, 2))
-        s.ob_why = tk.Label(w, text="", bg=PAPER, fg=DARK, font=("Segoe UI", 9), wraplength=440, justify="center")
-        s.ob_why.pack()
-        s.ob_body = tk.Frame(w, bg=PAPER)
-        s.ob_body.pack(pady=8, fill="x")
-        s.ob_btns = tk.Frame(w, bg=PAPER)
-        s.ob_btns.pack(pady=(4, 0))
-        s.ob_prog = tk.Label(w, text="", bg=PAPER, fg=DARK, font=("Segoe UI", 8))
-        s.ob_prog.pack(pady=(8, 0))
+        d = s.ob_dev = device.Device(w, 680, 440)            # альбомный девайс (DESIGN.md → Layout)
+        c, s.ob_bg, s.ob_fg = d.c, d.shell, d.label
+        lx1, ly1, lx2, ly2 = d.lcd(24, 28, 244, 392)
+        s.ob_prog = c.create_text(lx1 + 14, ly1 + 12, anchor="nw", fill=device.INK, font=(device.MONO, 9, "bold"))
+        s.ob_q = c.create_text(lx1 + 14, ly1 + 36, anchor="nw", fill=device.INK, font=(device.MONO, 12, "bold"),
+                               width=lx2 - lx1 - 28)
+        floor = ly2 - 16
+        c.create_line(lx1 + 10, floor, lx2 - 10, floor, fill=device.INK_DIM, width=2)
+        s.ob_pet = ((lx1 + lx2) / 2 - 40, floor - 50, 5)
+        device.klodik(c, *s.ob_pet, tag="obpet")
+        c.create_text(24, 404, text="Любой шаг можно пропустить, потом скажи «что ещё можно подключить».",
+                      anchor="nw", width=230, fill=d.label, font=(device.UI, 8))
+        col = tk.Frame(w, bg=d.shell)
+        c.create_window(268, 40, anchor="nw", window=col, width=384)
+        s.ob_why = tk.Label(col, text="", bg=d.shell, fg=d.label, font=(device.UI, 10), wraplength=380, justify="left")
+        s.ob_why.pack(anchor="w")
+        s.ob_body = tk.Frame(col, bg=d.shell)
+        s.ob_body.pack(pady=(10, 0), fill="x")
+        d.key(626, 18, 34, 28, "✕", w.destroy, color="#3a3936", slab="#242321", fg=device.CAP, size=9)
+        s.ob_keys, s.ob_keytags = {}, []
+        d.center()
         s.ob_todo, s.ob_i = todo, -1
         s.ob_next()
+        s.ob_wave()
+
+    def ob_say(s, text, n=0):
+        """Вопрос печатается на экранчике по буквам."""
+        if not (s.ob_win and s.ob_win.winfo_exists()) or (n and s.ob_typing != text):
+            return
+        s.ob_typing = text
+        s.ob_dev.c.itemconfig(s.ob_q, text=text[:n] + ("▌" if n < len(text) else ""))
+        if n < len(text):
+            s.ob_win.after(18, s.ob_say, text, n + 1)
+
+    def ob_wave(s, n=0):
+        """Клодик в экранчике машет лапкой: 3 взмаха, пауза."""
+        if not (s.ob_win and s.ob_win.winfo_exists()):
+            return
+        c, (x, y, k) = s.ob_dev.c, s.ob_pet
+        c.delete("obarm")
+        if n % 8 < 6 and n % 2:
+            c.create_rectangle(x + 14 * k, y + 3 * k, x + 16 * k, y + 5 * k, fill=device.LCD, outline="", tags="obarm")
+            c.create_rectangle(x + 14 * k, y + 1 * k, x + 16 * k, y + 3 * k, fill=ORANGE, outline="", tags="obarm")
+        s.ob_win.after(260 if n % 8 < 6 else 1800, s.ob_wave, n + 1)
 
     def ob_clear(s):
-        for f in (s.ob_body, s.ob_btns):
-            for c in f.winfo_children():
-                c.destroy()
+        for c in s.ob_body.winfo_children():
+            c.destroy()
+        for t in s.ob_keytags:
+            s.ob_dev.c.delete(t, t + "slab")
+        s.ob_keys, s.ob_keytags, s.ob_kx = {}, [], 268
 
     def ob_button(s, text, cmd, main=False):
-        tk.Button(s.ob_btns, text=text, command=cmd, relief="flat", padx=14, pady=4,
-                  bg=ORANGE if main else "#eadfd8", fg="white" if main else INK,
-                  font=("Segoe UI", 10, "bold" if main else "normal")).pack(side="left", padx=4)
+        """Клавиша внизу справа: главная — кобальтовая, остальные — графитовые."""
+        w = max(80, len(text) * 8 + 32)
+        s.ob_dev.key(s.ob_kx, 372, w, 40, text, cmd, color=device.COBALT if main else "#3a3936",
+                     slab=device.COBALT_SLAB if main else "#242321", fg="white" if main else device.CAP, size=11)
+        s.ob_keytags.append(f"key{s.ob_kx}_372")
+        s.ob_keys[text], s.ob_kx = cmd, s.ob_kx + w + 8
 
     def ob_yes_no(s, sid, on_yes, yes_text="Да"):
         s.ob_button(yes_text, lambda: (on_yes(), s.ob_mark(sid, "yes"), s.ob_next()), main=True)
@@ -163,16 +196,26 @@ class PetOnboard:
         s.ob_button("Позже", lambda: (s.ob_mark(sid, "later"), s.ob_next()))
 
     def ob_entry(s, label, value="", secret=False, width=34):
-        tk.Label(s.ob_body, text=label, bg=PAPER, fg=INK, font=("Segoe UI", 9)).pack(anchor="w")
-        e = tk.Entry(s.ob_body, width=width, font=("Segoe UI", 11), show="•" if secret else "")
+        tk.Label(s.ob_body, text=label, bg=s.ob_bg, fg=s.ob_fg, font=(device.UI, 9)).pack(anchor="w")
+        e = tk.Entry(s.ob_body, width=width, font=(device.UI, 11), show="•" if secret else "", relief="flat",
+                     bg=device.CAP, fg=device.INK, insertbackground=device.INK, highlightthickness=2,
+                     highlightbackground=device.CAP_SHADOW, highlightcolor=device.COBALT)
         e.insert(0, value)
         e.pack(anchor="w", pady=(0, 6))
         return e
 
     def ob_radio(s, options, default):
+        """Выбор — ряд клавиш-сегментов: выбранная кобальтовая. Короткие — в строку, длинные — столбиком."""
         var = tk.StringVar(value=default)
+        row = tk.Frame(s.ob_body, bg=s.ob_bg)
+        row.pack(anchor="w", fill="x", pady=(0, 6))
+        horiz = sum(len(v) for _, v in options) <= 44
         for k, v in options:
-            tk.Radiobutton(s.ob_body, text=v, value=k, variable=var, bg=PAPER, font=("Segoe UI", 10)).pack(anchor="w")
+            tk.Radiobutton(row, text=v, value=k, variable=var, indicatoron=False, relief="flat", bd=0, offrelief="flat",
+                           bg=s.ob_dev.mold, fg="white", selectcolor=device.COBALT, activebackground=s.ob_dev.hi,
+                           activeforeground="white", font=(device.UI, 10), padx=12, pady=5, cursor="hand2",
+                           anchor="w").pack(side="left" if horiz else "top", fill="none" if horiz else "x",
+                                            padx=(0, 6), pady=2)
         return var
 
     def ob_next(s):
@@ -181,9 +224,8 @@ class PetOnboard:
             return s.ob_finish()
         st = s.ob_todo[s.ob_i]
         s.ob_clear()
-        s.ob_prog.config(text=f"шаг {s.ob_i + 1} из {len(s.ob_todo)} · любой шаг можно пропустить и вернуться: "
-                              "«что ещё можно подключить»")
-        s.ob_q.config(text=st["ask"])
+        s.ob_dev.c.itemconfig(s.ob_prog, text=f"ШАГ {s.ob_i + 1:02d}/{len(s.ob_todo):02d}")
+        s.ob_say(st["ask"])
         s.ob_why.config(text=st.get("why", ""))
         getattr(s, "ob_" + st["id"], s.ob_generic)(st)
         if s.tts_on:
@@ -195,9 +237,9 @@ class PetOnboard:
     def ob_name(s, st):
         name = s.ob_entry("Имя:", (s.profile or {}).get("name", ""))
         nick = s.ob_entry("Прозвище (необязательно):", (s.profile or {}).get("nick", ""))
-        tk.Label(s.ob_body, text="Как о тебе говорить:", bg=PAPER, fg=INK, font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(s.ob_body, text="Как о тебе говорить:", bg=s.ob_bg, fg=s.ob_fg, font=("Segoe UI", 9)).pack(anchor="w")
         g = s.ob_radio([("m", "он (рад, пришёл)"), ("f", "она (рада, пришла)")], (s.profile or {}).get("gender", "m"))
-        tk.Label(s.ob_body, text="Язык общения:", bg=PAPER, fg=INK, font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 0))
+        tk.Label(s.ob_body, text="Язык общения:", bg=s.ob_bg, fg=s.ob_fg, font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 0))
         lang = s.ob_radio([("ru", "Русский"), ("uk", "Українська"), ("en", "English")], (s.profile or {}).get("lang", "ru"))
         name.focus_set()
 
@@ -216,7 +258,7 @@ class PetOnboard:
         """Склонение не уверено — один раз уточнить и запомнить."""
         s.ob_clear()
         f = s.profile["forms"]
-        s.ob_q.config(text=f"Как правильно к тебе обращаться: «{f['vocative']}»?")
+        s.ob_say(f"Как правильно к тебе обращаться: «{f['vocative']}»?")
         s.ob_why.config(text="Поправь, если неверно. Запомню навсегда.")
         voc = s.ob_entry("Обращение (звательный падеж):", f["vocative"])
         gen = s.ob_entry("Нет кого? (родительный):", f["genitive"])
@@ -255,7 +297,7 @@ class PetOnboard:
     def ob_gemini_key(s, st):
         tk.Label(s.ob_body, text="Ключ бесплатный: aistudio.google.com/apikey → «Create API key».\n"
                                  "В облако уходит только текст запроса — без скриншотов, буфера, файлов и памяти.",
-                 bg=PAPER, fg=DARK, font=("Segoe UI", 9), justify="left").pack(anchor="w", pady=(0, 6))
+                 bg=s.ob_bg, fg=s.ob_fg, font=("Segoe UI", 9), justify="left").pack(anchor="w", pady=(0, 6))
         key = s.ob_entry("Ключ Gemini:", "", secret=True, width=44)
         s.ob_yes_no("gemini_key", lambda: write_env(GEMINI_API_KEY=key.get().strip()), "Сохранить")
 
@@ -267,7 +309,7 @@ class PetOnboard:
                  f"Быстрая модель: {rec['OLLAMA_MODEL_FAST']}", f"Умная: {rec['OLLAMA_MODEL_SMART']}",
                  f"Зрение (смотреть на экран): {rec['OLLAMA_MODEL_VISION']}",
                  "Ollama: " + ("работает" if have is not None else "не найдена — поставлю")]
-        tk.Label(s.ob_body, text="\n".join(lines), bg=PAPER, fg=INK, font=("Segoe UI", 10), justify="left").pack(anchor="w")
+        tk.Label(s.ob_body, text="\n".join(lines), bg=s.ob_bg, fg=s.ob_fg, font=("Segoe UI", 10), justify="left").pack(anchor="w")
 
         def yes():
             write_env(**rec)
@@ -298,7 +340,7 @@ class PetOnboard:
     def ob_telegram(s, st):
         tk.Label(s.ob_body, text="Токен даёт @BotFather (/newbot). Свой chat id покажет @userinfobot.\n"
                                  "Хранится только на этом ПК. Слушаюсь только тебя (по chat id), заработает после перезапуска.",
-                 bg=PAPER, fg=DARK, font=("Segoe UI", 9), justify="left").pack(anchor="w", pady=(0, 6))
+                 bg=s.ob_bg, fg=s.ob_fg, font=("Segoe UI", 9), justify="left").pack(anchor="w", pady=(0, 6))
         tok = s.ob_entry("Токен бота:", "", secret=True, width=44)
         cid = s.ob_entry("Твой chat id:", read_env().get("TELEGRAM_OWNER_CHAT_ID", ""))
         s.ob_yes_no("telegram", lambda: write_env(TELEGRAM_BOT_TOKEN=tok.get().strip(),
@@ -344,7 +386,8 @@ class PetOnboard:
         d = s.ob["done"]
         on = [st["ask"].rstrip("?") for st in s.ob_steps if d.get(st["id"]) == "yes"]
         later = [st["ask"].rstrip("?") for st in s.ob_steps if d.get(st["id"]) == "later"]
-        s.ob_q.config(text=f"Готово, {s.addr()}!")
+        s.ob_say(f"Готово, {s.addr()}!")
+        s.ob_dev.c.itemconfig(s.ob_prog, text="ГОТОВО")
         s.ob_why.config(text=("Включено: " + "; ".join(on[:8]) + ".\n" if on else "") +
                         ("Отложено: " + "; ".join(later[:6]) + ".\n" if later else "") +
                         "Поменять всё можно: правый клик → «Настройки» или «Знакомство и подключения».")
@@ -473,8 +516,3 @@ class PetOnboard:
         if re.search(r"экспорт\w* памят", seg):
             return s.memory_export
         return None
-
-
-def klodik_photo_small():
-    from .install import klodik_photo
-    return klodik_photo(96, 1)
