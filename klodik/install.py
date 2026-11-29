@@ -79,55 +79,39 @@ def setup_ollama():
 
 
 def installer():
+    """Окно установки — «карманный девайс» (DESIGN.md): Клодик спит в экранчике и идёт по прогрессу."""
+    from . import device
     root = tk.Tk()
     root.title("Установка Клодика")
-    root.resizable(False, False)
-    root.configure(bg=PAPER, padx=24, pady=18)
     icon = klodik_photo(96, 1)
     root.iconphoto(True, icon)
-    tk.Label(root, image=icon, bg=PAPER).pack()
-    tk.Label(root, text="Клодик", font=("Segoe UI", 18, "bold"), bg=PAPER, fg=INK).pack()
-    tk.Label(root, text="Маленький помощник, который живёт внизу экрана: открывает программы,\n"
-             "разгребает окна бульдозером, ставит таймеры, делает скрины и болтает.",
-             bg=PAPER, fg=INK, font=("Segoe UI", 10), justify="center").pack(pady=(4, 12))
-    v_auto, v_desk = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
     have_ai = bool(ollama_exe())
-    v_ai = tk.BooleanVar(value=not have_ai)
-    opts = tk.Frame(root, bg=PAPER)
-    opts.pack(anchor="w")
-    for var, text in ((v_auto, "Запускать вместе с Windows"), (v_desk, "Ярлык на рабочем столе")):
-        tk.Checkbutton(opts, text=text, variable=var, bg=PAPER, font=("Segoe UI", 10)).pack(anchor="w")
-    if have_ai:
-        tk.Label(opts, text="✓ ИИ для болтовни уже есть на компе", bg=PAPER, fg="#2e7d32",
-                 font=("Segoe UI", 10)).pack(anchor="w")
-    else:
-        tk.Checkbutton(opts, text="Поставить ИИ для болтовни (Ollama, бесплатно, ~3 ГБ)", variable=v_ai, bg=PAPER,
-                       font=("Segoe UI", 10)).pack(anchor="w")
-        tk.Label(opts, text="Без него Клодик умеет всё, кроме болтовни. При установке принимаются условия Ollama.",
-                 bg=PAPER, fg=DARK, font=("Segoe UI", 8)).pack(anchor="w", padx=22)
-    status = tk.Label(root, text="", bg=PAPER, fg=DARK, font=("Segoe UI", 10))
-    status.pack(pady=(10, 0))
+    busy = []
 
-    def go():
-        btn.config(state="disabled")
-        status.config(text="Ставлю…")
-        root.update()
-        try:
-            run_quiet(["taskkill", "/f", "/im", "Klodik.exe"])        # обновление поверх старой версии
-            time.sleep(0.5)
-            exe = install_files(sys.executable, INSTALL_DIR, link_paths(), v_desk.get(), v_auto.get())
-            if v_ai.get() and not have_ai:
-                setup_ollama()
-            subprocess.Popen([exe])
-        except Exception as e:  # показать человеку, а не молча упасть
-            status.config(text=f"Не получилось: {e}", fg="#c62828")
-            btn.config(state="normal")
+    def go(d, autostart, desktop, ai):
+        if busy:
             return
-        status.config(text="Готово! Клодик уже бегает внизу экрана.", fg="#2e7d32")
-        root.after(3000, root.destroy)
-    btn = tk.Button(root, text="Установить", command=go, font=("Segoe UI", 11, "bold"), bg=ORANGE, fg="white",
-                    activebackground=DARK, relief="flat", padx=18, pady=6)
-    btn.pack(pady=(12, 0))
+        busy.append(1)
+        steps = [(0.15, "Бужу Клодика…"), (0.45, "Копирую файлы…"), (0.8, "Делаю ярлыки…")]
+        for i, (f, t) in enumerate(steps):
+            root.after(i * 350, device.progress, d, f, t)
+
+        def work():
+            try:
+                run_quiet(["taskkill", "/f", "/im", "Klodik.exe"])        # обновление поверх старой версии
+                time.sleep(0.5)
+                exe = install_files(sys.executable, INSTALL_DIR, link_paths(), desktop, autostart)
+                if ai and not have_ai:
+                    setup_ollama()
+                subprocess.Popen([exe])
+            except Exception as e:  # показать человеку, а не молча упасть
+                busy.clear()
+                return device.say(d, f"Не получилось: {e}")
+            device.progress(d, 1.0, "Готово! Клодик уже бегает\nвнизу экрана.")
+            root.after(3000, root.destroy)
+        root.after(len(steps) * 350, work)
+
+    device.installer_view(root, go, root.destroy, have_ai)
     root.mainloop()
 
 

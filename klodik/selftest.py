@@ -902,6 +902,17 @@ def selftest():
     p.catalog().destroy(); p.whats_new().destroy()
     assert p.prefs["seen_version"] == upd.VERSION
     assert p.link_command("что ты умеешь") and p.link_command("импорт настроек") and p.link_command("профиль ночь")
+    # дизайн «Карманный девайс»: окно установки собирается, переключатели и прогресс работают
+    from . import device
+    top = tk.Toplevel(root)
+    got = []
+    dv = device.installer_view(top, lambda d, *a: got.append(a), top.destroy, have_ai=False)
+    assert dv.c.find_withtag("zz") and dv.c.find_withtag("pet")
+    device.progress(dv, 0.5, "Ставлю…")
+    assert len(dv.c.find_withtag("cells")) == 20 and not dv.c.find_withtag("zz")
+    device.say(dv, "Не получилось: тест")
+    assert "тест" in dv.c.itemcget(dv.c.find_withtag("status")[0], "text")
+    top.destroy()
     # игра на весь экран: прячется и дальше работает; ошибка в кадре не роняет
     p.fullscreen_app = lambda: True
     run(1.5)
