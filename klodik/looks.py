@@ -150,6 +150,21 @@ def paint2(c, ox, oy, sp):
         px(col + hx, row + hy, w, h, f)
 
 
+def hourglass(c, ox, oy, frame):
+    """Карманные песочные часы рядом с правой рукой Клодика."""
+    colors = {"#": "#3a3936", ".": "#a9b394", "*": "#785126"}
+    chambers = (("***", "..."), (".*.", ".*."), ("...", "***"))
+    upper, lower = chambers[min(frame, 2)]
+    rows = ("#####", f"#{upper}#", " #.# ", "  *  ", " #.# ", f"#{lower}#", "#####")
+    if frame == 3:
+        rows = tuple(zip(*rows[::-1]))
+    for row, cells in enumerate(rows):
+        for col, pixel in enumerate(cells):
+            if pixel in colors:
+                x, y = ox + (13 + col - (frame == 3)) * C, oy + (1 + row) * C
+                c.create_rectangle(x, y, x + C, y + C, fill=colors[pixel], outline="")
+
+
 def particles(c, ox, oy, kind, phase, n):
     """Частицы эмоции над Клодиком; phase 0..1 — подъём и исчезновение."""
     if kind == "blush" or kind not in PARTICLE:

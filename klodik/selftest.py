@@ -640,6 +640,7 @@ def selftest():
         said = []
         def say(s, t): s.said.append(t)
         def speaking(s): return False
+        def mouth_frame(s): return None
         def hush(s): pass
     p.speaker = FakeSpeaker()
     p.talk_until = 0
@@ -913,6 +914,11 @@ def selftest():
     got = []
     dv = device.installer_view(top, lambda d, *a: got.append(a), top.destroy, have_ai=False)
     assert dv.c.find_withtag("zz") and dv.c.find_withtag("pet")
+    lit_at_open = len(dv.c.find_withtag("logo"))
+    assert lit_at_open > 0 and lit_at_open + len(dv.c.find_withtag("logooff")) == 41 * 7
+    lc = tk.Canvas(top)
+    device.wordmark(lc, 0, 0, 2, "КЛ", tag="t", animate=False)          # жирные: К — 27 клеток, Л — 28
+    assert len(lc.find_withtag("t")) == 55, len(lc.find_withtag("t"))
     device.progress(dv, 0.5, "Ставлю…")
     assert len(dv.c.find_withtag("cells")) == 20 and not dv.c.find_withtag("zz")
     device.say(dv, "Не получилось: тест")

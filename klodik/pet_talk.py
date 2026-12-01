@@ -19,20 +19,28 @@ class PetTalk:
         if s.inp:
             return
         s.bubble.hide()
+        active = u32.GetForegroundWindow()
+        if active and app_window(active, os.getpid()):
+            s.input_foreground = active
         s.state, s.timer = "idle", 10**6
+        from . import device
         w = s.inp = floating(s.root)
-        f = tk.Frame(w, bg=PAPER, highlightthickness=2, highlightbackground=DARK, padx=8, pady=6)
-        f.pack()
-        tk.Label(f, text="Скажи или попроси (Win+H — голосом):", bg=PAPER, fg=DARK,
-                 font=("Segoe UI", 9)).pack(anchor="w")
-        e = tk.Entry(f, width=38, font=("Segoe UI", 10), relief="flat", bg="white")
-        e.pack(pady=(3, 0))
+        w.title("Разговор с Клодиком")
+        width = min(408, s.R - s.L)
+        panel = device.Device(w, width, 76, kind="graphite", radius=16)
+        panel.c.create_text(20, 15, text="Что сделать?  ·  Win+H — диктовка", anchor="w", fill=device.CAP,
+                            font=(device.UI, 9))
+        x1, y1, x2, y2 = panel.lcd(12, 26, width - 104, 67)
+        e = tk.Entry(panel.c, font=(device.UI, 11), relief="flat", bg=device.LCD, fg=device.INK,
+                     insertbackground=device.INK, highlightthickness=0, bd=0)
+        panel.c.create_window(x1 + 2, (y1 + y2) / 2, window=e, width=x2 - x1 - 4, anchor="w")
+        panel.key(width - 97, 30, 83, 32, "Отправить", lambda: s.send(e.get()), size=9)
         e.bind("<Return>", lambda ev: s.send(e.get()))
         e.bind("<Escape>", lambda ev: s.close_input())
         w.update_idletasks()
         bw, bh = w.winfo_reqwidth(), w.winfo_reqheight()
         x = int(max(s.L, min(s.x + W / 2 - bw / 2, s.R - bw)))
-        w.geometry(f"+{x}+{int(max(0, s.y + 30 - bh))}")
+        w.geometry(f"+{x}+{int(max(s.T, s.y + 30 - bh))}")
         w.focus_force()
         e.focus_set()
 
@@ -129,6 +137,8 @@ class PetTalk:
                 local.append(fn)
             elif re.search(r"(?:закрой|убери|снеси|сверни|разгреби|почисти)\s+(?:все|всё)\b|^разгре|^разгром|бульдоз", seg):
                 local.append(lambda m="close" if re.search(r"закрой|снеси", seg) else "minimize": s.start_dozer(m))
+            elif re.search(r"^(?:найди|где|покажи|открой).*скриншот", seg):
+                local.append(s.find_screenshot)
             elif re.search(r"(?:покажи|открой)\s+(?:фотк|скрин|снимк)", seg):
                 local.append(s.open_photos)
             elif re.search(r"сфоткай|сфотографируй|скрин|снимок экрана|^фото", seg):
@@ -167,8 +177,8 @@ class PetTalk:
                 acts.append({"do": "media", "key": "play"})
             elif m := re.match(r"^(?:найди|загугли|погугли|поищи)\s+(?:в (?:гугле|интернете)\s+)?(.+)", seg):
                 acts.append({"do": "url", "url": "https://www.google.com/search?q=" + urllib.parse.quote(m[1])})
-            elif re.search(r"как (?:там )?комп|загрузк|температур", seg):
-                local.append(lambda: s.say(s.stats.summary(), 8))
+            elif re.search(r"как (?:там )?комп|загрузк|температур|что.*грузит.*комп", seg):
+                local.append(s.show_load)
             elif re.search(r"покорм|поешь|покушай", seg):
                 local.append(s.feed)
             elif re.search(r"мяч", seg):
@@ -179,6 +189,8 @@ class PetTalk:
                 local.append(s.come)
             elif m := re.match(rf"^(?:{OPEN_V})\s+(?:папку|программу|приложение|сайт|игру)?\s*(.+)", seg):
                 acts.append({"do": "open", "app": m[1].strip()})
+            elif re.match(r"^(?:убери|сверни) это окно(?:\s|$)", seg):
+                local.append(s.stow_current_window)
             elif any(re.match(rf"^(?:{v})\s+", seg) for v in WIN_V.values()):
                 do = next(k for k, v in WIN_V.items() if re.match(rf"^(?:{v})\s+", seg))
                 q = re.sub(rf"^(?:{WIN_V[do]})\s+(?:окно\b\s*)?", "", seg).strip()
@@ -267,7 +279,13 @@ class PetTalk:
         s.state, s.alarm_until = "alarm", s.clock + 10
         s.carry = ("clock", s.alarm_until)
         s.beeps = [s.clock, s.clock + 1.3, s.clock + 2.6]
-        s.say("⏰ Время!" + (f"\n{note}" if note else ""), 12)
+        s.say("Время!" + (f"\n{note}" if note else "") + "\nНажми, чтобы добавить минуту", 12)
+
+        def snooze():
+            s.stop_alarm()
+            s.add_timer(60, note)
+
+        s.bubble.actions(snooze)
         s.emote("surprise", "strong")
         if s.tts_on:
             s.speaker.say("Время! " + note if note else "Время! Таймер сработал.")
@@ -289,6 +307,53 @@ class PetTalk:
         d = pictures_dir()
         os.makedirs(d, exist_ok=True)
         s.fx.start(d)
+
+    def find_screenshot(s):
+        folder = pictures_dir()
+        try:
+            with os.scandir(folder) as files:
+                shot = max((f for f in files if f.is_file() and f.name.startswith("Скрин_") and f.name.endswith(".png")),
+                           key=lambda f: f.name, default=None)
+            if shot is None:
+                return s.say("В папке Клодика пока нет скриншотов.", 4)
+            image = tk.PhotoImage(file=shot.path)
+            factor = max(1, math.ceil(max(image.width() / 120, image.height() / 76)))
+            image = image.subsample(factor)
+        except FileNotFoundError:
+            return s.say("В папке Клодика пока нет скриншотов.", 4)
+        except (OSError, tk.TclError):
+            return s.say("Не смог прочитать последний скриншот.", 4)
+        s.carry = ("box", s.clock + 1.2)
+        s.say("Последний скриншот\nЛКМ — открыть · ПКМ — папка", 18, image, speak=False)
+        s.bubble.actions(lambda: s.fx.start(shot.path), lambda: s.fx.start(folder))
+
+    def show_load(s):
+        s.say("Замеряю нагрузку…", 2, speak=False)
+
+        def measure():
+            try:
+                processes = s.stats.busiest()
+            except (ImportError, OSError):
+                processes = []
+            s.answers.put(("system_load", processes))
+
+        threading.Thread(target=measure, daemon=True).start()
+
+    def show_load_result(s, processes):
+        s.carry = ("meter", s.clock + 2.0)
+        processes_text = "\n".join(f"{name}: {level:.1f}% ЦП" for name, level in processes)
+        text = (processes_text + "\n\n" if processes_text else "") + s.stats.summary()
+        s.say(text + "\nНажми, чтобы открыть Диспетчер задач", 12, speak=False)
+        s.bubble.actions(lambda: s.fx.start("taskmgr.exe"))
+
+    def stow_current_window(s):
+        windows = {window["hwnd"]: window for window in s.windows()}
+        foreground = next((h for h in (u32.GetForegroundWindow(), getattr(s, "input_foreground", None)) if h in windows), None)
+        if foreground is not None:
+            index = max(s.snap, default=0) + 1
+            s.snap[index] = windows[foreground]
+            return s.plan([{"do": "minimize", "win": index, "stow": True}])
+        s.say("Какое окно свернуть? Назови приложение.", 4)
 
     def flash(s):
         w = floating(s.root)

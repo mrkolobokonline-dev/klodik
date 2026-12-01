@@ -46,14 +46,19 @@ class PetTasks:
             text = "; ".join(f"{r['text'] or 'таймер'} ({time.strftime('%d.%m %H:%M', time.localtime(r['t']))})" for r in missed)
             s.root.after(6000, lambda: s.say(f"Пока тебя не было, пропустил напоминания: {text}", 12, speak=True))
 
-    def add_reminder(s, ts, note):
-        s.reminders = sorted(s.reminders + [{"t": ts, "text": note}], key=lambda r: r["t"])
+    def add_reminder(s, ts, note, timer=False):
+        reminder = {"t": ts, "text": note}
+        if timer:
+            reminder["timer"] = True
+        s.reminders = sorted(s.reminders + [reminder], key=lambda r: r["t"])
         write_json(REMINDERS, s.reminders)
         when = fmt_when(ts, s.now())
         s.say(f"Напомню {when}" + (f": {note}" if note else "") + "!", 4)
 
     def add_timer(s, secs, note):                         # старое имя — для совместимости
-        s.add_reminder(s.now() + secs, note)
+        s.add_reminder(s.now() + secs, note, timer=True)
+        if not s.busy:
+            s.carry = ("clock", s.clock + 2.0)
 
     def timer_left(s):
         if not s.reminders:
@@ -82,6 +87,26 @@ class PetTasks:
             s.reminders = [r for r in s.reminders if r not in due]
             write_json(REMINDERS, s.reminders)
             s.ring("; ".join(r["text"] for r in due if r["text"]))
+        s.update_timer_display(now)
+
+    def update_timer_display(s, now):
+        timer = next((r for r in s.reminders if r.get("timer")), None)
+        panel = getattr(s, "timer_panel", None)
+        if timer is None or s.gaming:
+            if panel is not None:
+                panel.root.destroy()
+                s.timer_panel = None
+            return
+        if panel is None:
+            from . import device
+
+            panel = s.timer_panel = device.Device(tk.Toplevel(s.root), 118, 54, kind="graphite", radius=12)
+            panel.root.title("Таймер Клодика")
+            panel.lcd(8, 6, 110, 47)
+            panel.value = panel.c.create_text(59, 27, fill=device.INK, font=(device.MONO, 12, "bold"))
+            panel.root.geometry(f"+{max(s.L, s.R - 142)}+{max(s.T, s.B - 154)}")
+        minutes, seconds = divmod(max(0, math.ceil(timer["t"] - now)), 60)
+        panel.c.itemconfigure(panel.value, text=f"{minutes:02}:{seconds:02}")
 
     # --- список дел ---
     def note_add(s, text):
@@ -167,6 +192,8 @@ class PetTasks:
         if re.search(r"засеки|таймер|напомни|будильник|разбуди|^через", seg):
             ts, note = parse_when(seg, s.now())
             if ts:
+                if re.search(r"засеки|таймер", seg):
+                    return lambda: s.add_timer(max(0, ts - s.now()), note)
                 return lambda: s.add_reminder(ts, note)
         if re.search(r"(?:открой|покажи)\s+(?:мой\s+)?список(?:\s+дел)?\s*$|окно списка", seg):
             return s.notes_window

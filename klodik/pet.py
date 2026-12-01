@@ -18,7 +18,7 @@ from .pet_fun import PetFun
 from .pet_safety import PetSafety
 from .pet_onboard import PetOnboard
 from .pet_prefs import PetPrefs
-from .looks import paint2, particles
+from .looks import hourglass, paint2, particles
 from .pet_scenes import PetScenes
 from .pet_brain import PetBrain
 from .anim import EMO, Emotions, micro
@@ -33,7 +33,7 @@ from .pet_learn import PetLearn
 # ---------- сам Клодик ----------
 class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, PetPrefs, PetBrain, PetScenes, PetFun, PetPC, PetSmart, PetTasks, PetMind,
           PetWorld, PetTalk, PetActions):
-    def __init__(s, root, claude=None, fx=None, windows=list_windows, plats=platforms, frame=frame_rect):
+    def __init__(s, root, claude=None, fx=None, windows=list_windows, plats=platforms, frame=frame_rect, welcome=False):
         s.root, s.claude, s.fx, s.windows = root, claude or s.think, fx or Effects(), windows
         s.platforms_fn, s.frame_fn = plats, frame
         root.overrideredirect(True)
@@ -98,6 +98,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             threading.Thread(target=s.warm_ollama, daemon=True).start()   # у друзей: докачать модель заранее
         s.t_last = time.perf_counter()
         s.clock = 0.0
+        s.wave_until = 0.0
+        s.input_foreground = None
         s.next = {"poll": 0.0, "slow": 0.0, "minute": 60.0, "top": 5.0, "plats": 0.0, "look": 0.0, "full": 0.0,
                   "remind": 0.0, "smart": 10.0}
         s.menu = tk.Menu(root, tearoff=0)
@@ -106,11 +108,17 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         s.c.bind("<ButtonRelease-1>", s.on_release)
         s.c.bind("<Motion>", s.on_hover)
         s.c.bind("<Button-3>", s.popup)
+        if welcome:
+            s.x, s.y = float(max(s.L, s.R - W - 32)), float(s.B - H)
+            s.state, s.timer = "idle", 4.0
+            s.wave_until = 1.6
+            s.say("Я здесь! ЛКМ — поговорить, ПКМ — меню.", 4, speak=False)
         s.update_snow()
         s.tick()
 
     # --- мышь ---
     def on_press(s, e):
+        s.wave_until = 0.0
         s.press, s.dragging = (e.x_root, e.y_root, s.x, s.y), False
 
     def on_motion(s, e):
@@ -237,6 +245,9 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         if s.every("plats", 0.4) and not s.gaming:
             s.plats = s.platforms_fn()
         if s.every("look", 0.1) and not s.gaming:
+            active = u32.GetForegroundWindow()
+            if active and app_window(active, os.getpid()):
+                s.input_foreground = active
             px, py = s.root.winfo_pointerxy()
             dx, dy = px - (s.x + W / 2), py - (s.y + H - 25)
             s.look = (((0 if abs(dx) < 25 else (1 if dx > 0 else -1)), dy < -60)
@@ -263,7 +274,9 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             s.fx.beep()
         try:
             kind, text = s.answers.get_nowait()
-            if kind == "photo":
+            if kind == "system_load":
+                s.show_load_result(text)
+            elif kind == "photo":
                 s.flash()
                 s.say("Щёлк! Сохранил в «Изображения\\Клодик»\n(скажи «покажи фотки»)", 4)
                 s.state, s.timer, s.carry = "idle", 2, None
@@ -370,7 +383,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             s.ride()
             s.move(dt)
         s.place()
-        s.bubble.follow(s.x + W / 2, s.y + 32, s.L, s.R)
+        s.bubble.follow(s.x + W / 2, s.y + 32, s.L, s.R, s.T)
         s.draw()
 
     def stop_thinking(s):
@@ -614,9 +627,35 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                 sp["eyes"] = "closed"
         if s.hot_n >= 5 and anim != "min":                 # жарко — обмахивается веером
             sp["arms"] = "head" if int(t * 6) % 2 else "normal"
+        if t < s.wave_until and st == "idle" and not pose:
+            sp.update(eyes="happy", mouth="smile", sh=0, legs=-1, squash=0)
+            if anim != "min":
+                sp["arms"] = "wave" if int(t * 6) % 2 else "up"
+        glass = None
+        if s.thinking and s.think_t is not None and st == "idle" and not air and not carry and not pose:
+            elapsed = t - s.think_t - 0.3
+            if elapsed >= 0:
+                glass = 1 if anim == "min" else min(3, int(elapsed % 2 / 0.6))
+                sp.update(eyes="side", sh=1)
+        if s.inp and st == "idle" and not s.thinking and not pose:
+            sp.update(eyes="wide", brow="raise", sh=0, mouth=-1)
+            if anim != "min":
+                sp.update(arms="down", stretch=1)
+        if st in ("idle", "walk") and not s.inp and not s.thinking and not carry and anim != "min":
+            speech = s.speaker.mouth_frame()
+            if speech is not None:
+                sp["mouth"] = speech
         part_key = (part[0], round(part[1], 1), part[2]) if part else None
         ears = getattr(s, "ears", None) if s.listen_on else None
-        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears)
+        prop = None
+        if anim != "min" and ((acting and s.job["anim"] in ("launch", "volume")) or
+                               (st == "job" and s.job and s.job.get("level_after") is not None)):
+            prop = (s.job["anim"], int(s.job_t * 16))
+            sp.update(arms="down" if prop[0] == "launch" and s.job_t < 0.65 else "up",
+                      eyes="down" if s.job_t < 0.65 else "up")
+        elif acting and anim != "min" and s.job["anim"] == "knock":
+            sp.update(arms="wave" if int(s.job_t * 8) % 2 else "up", eyes="up")
+        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears, glass, prop)
         if key == s.key:
             return
         s.key = key
@@ -625,6 +664,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         oy = H - 10 * C + sp["squash"] * C
         ox = OX + sway * C
         paint2(c, ox, oy, sp)
+        if glass is not None:
+            hourglass(c, ox, oy, glass)
         if part_key:
             particles(c, ox, oy, part[0], part[1], part[2])
         if ears:                                          # точка в углу: зелёная — слышу, красная — уши сломались
@@ -632,6 +673,33 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
 
         def px(col, row, w, h, fill):
             c.create_rectangle(ox + col * C, oy + row * C, ox + (col + w) * C, oy + (row + h) * C, fill=fill, outline="")
+        if prop:
+            kind, frame = prop
+            if kind == "launch" and frame < 10:
+                px(10, 6, 8, 4, "#3a3936")
+                px(11, 6, 6, 2, "#a9b394")
+                px(11 + frame % 4, 5, 2, 2, "#ece7dd")
+            elif kind == "launch":
+                top = -1 - min(5, (frame - 10) // 2)
+                icon = s.job.get("icon")
+                if icon is not None:
+                    c.create_image(ox + 13 * C, oy + top * C, image=icon)
+                else:
+                    px(10, top, 6, 4, "#ece7dd")
+                    c.create_text(ox + 13 * C, oy + (top + 2) * C, text=s.job["target"][:2].upper(),
+                                  font=("Consolas", 8, "bold"), fill=EYE)
+            else:
+                px(9, 0, 9, 3, "#3a3936")
+                px(10, 1, 7, 1, "#a9b394")
+                step = s.job["level_step"]
+                level = s.job.get("level_after") or s.job.get("level_before")
+                if level and level[1]:
+                    px(10, 0, 7, 3, "#55534f")
+                else:
+                    col = 10 + round(level[0] * 6 / 100) if level else 13
+                    if not s.job_fired and step:
+                        col += (1 if step > 0 else -1) * min(2, frame // 5)
+                    px(max(10, min(16, col)), 0, 1, 3, "#ece7dd")
         if sweat >= 0:
             px(1, 0 + sweat, 1, 1, "#7cc4ff")
             px(14, (sweat + 2) % 4, 1, 1, "#7cc4ff")
@@ -664,8 +732,12 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             elif thing == "camera":
                 px(5, top, 6, 4, "#333"); px(7, top + 1, 2, 2, "#8fd0ff"); px(9, top - 1, 2, 1, "#333")
             elif thing == "clock":
-                dy = -ring
+                dy = -ring if ring >= 0 else 0
                 px(5, top + dy, 6, 5, "#e0445a"); px(6, top + 1 + dy, 4, 3, "white"); px(7, top + 2 + dy, 2, 1, EYE)
                 px(5, top - 1 + dy, 2, 1, "#e0445a"); px(9, top - 1 + dy, 2, 1, "#e0445a")
+            elif thing == "meter":
+                px(10, 2, 7, 4, "#3a3936")
+                px(11, 3, 5, 2, "#a9b394")
+                px(11, 4, min(5, max(1, round(s.stats.cpu / 20))), 1, "#1e2819")
             else:
                 px(6, top, 4, 4, "#e0b04a"); px(7, top + 1, 2, 2, "#fff3c4")

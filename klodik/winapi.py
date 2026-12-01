@@ -111,6 +111,15 @@ class Effects:
             u32.keybd_event(vk, 0, 0, 0)
             u32.keybd_event(vk, 0, 2, 0)
 
+    def audio_level(s):
+        try:
+            from pycaw.pycaw import AudioUtilities
+
+            endpoint = AudioUtilities.GetSpeakers().EndpointVolume
+            return round(100 * endpoint.GetMasterVolumeLevelScalar()), bool(endpoint.GetMute())
+        except Exception:
+            return None
+
     def screenshot(s):
         d = pictures_dir()
         os.makedirs(d, exist_ok=True)

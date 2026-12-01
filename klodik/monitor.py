@@ -56,6 +56,24 @@ class Stats:
             lines.append(f"Диск C: свободно {s.disk_free:.0f} ГБ")
         return "\n".join(lines)
 
+    def busiest(s):
+        """Доля общей мощности ЦП за короткий замер, без блокировки интерфейса."""
+        import psutil
+
+        def cpu_times():
+            return {p.info["pid"]: (p.info["name"], sum(p.info["cpu_times"][:2]))
+                    for p in psutil.process_iter(("pid", "name", "cpu_times"), ad_value=None)
+                    if p.info["pid"] and p.info["cpu_times"] is not None}
+
+        first = cpu_times()
+        started = time.monotonic()
+        time.sleep(0.35)
+        current = cpu_times()
+        scale = 100 / (max(0.01, time.monotonic() - started) * (os.cpu_count() or 1))
+        loads = [(name, (ticks - first[pid][1]) * scale) for pid, (name, ticks) in current.items()
+                 if pid in first and first[pid][0] == name and ticks > first[pid][1]]
+        return sorted(loads, key=lambda row: row[1], reverse=True)[:3]
+
     def hot(s):
         if s.cpu > 90: return f"Процессор на {s.cpu:.0f}%! Я потею"
         if s.ram > 90: return f"Память забита на {s.ram:.0f}%!"

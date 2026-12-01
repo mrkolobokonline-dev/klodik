@@ -103,12 +103,20 @@ def installer():
                 exe = install_files(sys.executable, INSTALL_DIR, link_paths(), desktop, autostart)
                 if ai and not have_ai:
                     setup_ollama()
-                subprocess.Popen([exe])
             except Exception as e:  # показать человеку, а не молча упасть
                 busy.clear()
                 return device.say(d, f"Не получилось: {e}")
-            device.progress(d, 1.0, "Готово! Клодик уже бегает\nвнизу экрана.")
-            root.after(3000, root.destroy)
+            device.progress(d, 1.0, "Готово! Открой Клодика.\nОн появится справа внизу.")
+
+            def open_pet():
+                try:
+                    subprocess.Popen([exe, "--welcome"])
+                except OSError as e:
+                    return device.say(d, f"Не получилось открыть Клодика: {e}")
+                root.destroy()
+
+            d.c.delete("key108_452", "key108_452slab")
+            d.key(108, 452, 196, 64, "Открыть Клодика", open_pet, size=12)
         root.after(len(steps) * 350, work)
 
     device.installer_view(root, go, root.destroy, have_ai)

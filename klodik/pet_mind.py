@@ -337,7 +337,7 @@ class PetMind:
         """Облачко; вслух — если speak=True или это ответ в течение 12 с после твоей просьбы (speak=None)."""
         if not text:
             return
-        s.bubble.show(text, secs or max(3, min(25, len(text) / 12)), image)
+        s.bubble.show(text, secs or max(3, min(25, len(text) / 12)), image, s.prefs.get("anim") != "min")
         if speak is None:
             speak = s.clock < s.talk_until and len(text) >= 4 and not text.startswith(("«", "Думаю", "Слушаю"))
         # в тихие часы вслух — только ответы на твою просьбу (будильники говорят сами в ring)

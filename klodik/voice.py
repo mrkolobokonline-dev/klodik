@@ -163,6 +163,7 @@ class Speaker:
         s.volume = volume                                     # 0–100, громкость только голоса Клодика (не всей системы)
         s.piper = s.sapi = None
         s.piper_voice, s.fetching = None, False
+        s.playback = None
         s.out = os.path.join(os.environ.get("TEMP", DATA_DIR), "klodik_voice")
         threading.Thread(target=s.worker, daemon=True).start()
 
@@ -205,6 +206,7 @@ class Speaker:
                 log_error(f"голос: {e}")
                 s.piper = s.sapi = None
             finally:
+                s.playback = None
                 s.pending = max(0, s.pending - 1)
                 s.until = time.time() + (0 if s.cancel.is_set() else 0.4)   # эхо из колонок ещё долетает до микрофона
 
@@ -223,12 +225,21 @@ class Speaker:
         wav = s.piper.stdout.readline().decode("utf-8", "replace").strip()   # piper печатает путь к готовому wav
         if not wav or not os.path.exists(wav):
             raise RuntimeError("piper не выдал звук")
+        from array import array
+
+        levels = []
         with wave.open(wav) as w:
             dur = w.getnframes() / w.getframerate()
+            if w.getsampwidth() == 2:
+                frames = max(1, round(w.getframerate() * 0.08))
+                while data := w.readframes(frames):
+                    peak = max(map(abs, array("h", data)), default=0)
+                    levels.append(-1 if peak < 700 else 0 if peak < 4500 else 1)
         s.until = time.time() + dur + 0.4
         v = int(max(0, min(100, s.volume)) / 100 * 0xFFFF)  # громкость звука нашего процесса (как ползунок в микшере)
         ctypes.windll.winmm.waveOutSetVolume(None, v | (v << 16))
         winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+        s.playback = (time.monotonic(), levels)
         end = time.time() + dur
         while time.time() < end and not s.cancel.is_set():  # ждём, пока договорит (или hush оборвёт)
             time.sleep(0.05)
@@ -248,12 +259,14 @@ class Speaker:
         s.until = time.time() + 60
         s.sapi.stdin.write(text + "\n")
         s.sapi.stdin.flush()
+        s.playback = (time.monotonic(), [])
         s.sapi.stdout.readline()                              # «done» — договорила
         s.until = 0.0
 
     def hush(s):
         """Замолчать прямо сейчас."""
         s.cancel.set()
+        s.playback = None
         while not s.q.empty():
             try:
                 s.q.get_nowait()
@@ -267,6 +280,16 @@ class Speaker:
 
     def speaking(s):
         return s.pending > 0 or time.time() < s.until
+
+    def mouth_frame(s):
+        playback = s.playback
+        if playback is None or s.cancel.is_set() or s.volume == 0:
+            return None
+        started, levels = playback
+        frame = int((time.monotonic() - started) / 0.08)
+        if not levels:
+            return (-1, 0, 1, 0)[frame % 4]
+        return levels[frame] if frame < len(levels) else -1
 
 
 class VoiceLogic:

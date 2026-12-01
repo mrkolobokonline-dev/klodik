@@ -63,39 +63,82 @@ def sprite_window(root, w, h):
 
 class Bubble:
     def __init__(s, root):
+        from . import device
         s.w = floating(root)
-        s.l = tk.Label(s.w, bg=PAPER, fg=INK, font=("Segoe UI", 10), wraplength=260, justify="left", compound="left",
-                       padx=10, pady=6, highlightthickness=2, highlightbackground=DARK)
-        s.l.pack()
-        s.l.bind("<Button-1>", lambda e: s.hide())
-        s.until, s.size, s.pos = 0, (0, 0), None
+        s.w.attributes("-transparentcolor", KEY)
+        s.c = tk.Canvas(s.w, bg=KEY, highlightthickness=0)
+        s.c.pack()
+        s.l = tk.Label(s.c, bg=device.LCD, fg=device.INK, font=(device.UI, 10), wraplength=320, justify="left",
+                       compound="left", padx=5, pady=3)
+        s.l.bind("<Button-1>", lambda _: s.activate())
+        s.l.bind("<Button-3>", lambda _: s.activate(secondary=True))
+        s.until, s.size, s.pos, s.opened = 0, (0, 0), None, 0
+        s.hover = None
+        s.primary = s.secondary = None
+        s.l.bind("<Enter>", lambda _: setattr(s, "hover", time.monotonic()))
+        s.l.bind("<Leave>", lambda _: s.resume())
         s.w.withdraw()
 
-    def show(s, text, secs, image=None):
-        if s.until and s.l.cget("text") == text:
-            s.until = time.time() + secs
+    def show(s, text, secs, image=None, animate=True):
+        from . import device
+        s.primary = s.secondary = None
+        s.l.config(cursor="")
+        if s.until and s.l.cget("text") == text and s.l.image is image:
+            s.until = time.monotonic() + secs
             return
         s.l.config(text=text, image=image or "")
         s.l.image = image
-        s.until = time.time() + secs
+        now = time.monotonic()
+        s.until, s.opened = now + secs, now if animate else 0
         s.w.update_idletasks()
-        s.size, s.pos = (s.w.winfo_reqwidth(), s.w.winfo_reqheight()), None
-        s.w.deiconify()
+        bw, bh = max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23
+        s.size, s.pos = (bw, bh), None
+        s.c.config(width=bw, height=bh)
+        s.c.delete("all")
+        device.rrect(s.c, 1, 3, bw - 1, bh - 6, 13, fill=device.BEZEL, outline="")
+        device.rrect(s.c, 7, 6, bw - 7, bh - 11, 9, fill=device.LCD, outline="")
+        s.tail = s.c.create_polygon(0, 0, 0, 0, 0, 0, fill=device.BEZEL, outline="")
+        s.c.create_window(10, 8, window=s.l, anchor="nw")
+
+    def actions(s, primary, secondary=None):
+        s.primary, s.secondary = primary, secondary
+        s.l.config(cursor="hand2")
+
+    def activate(s, secondary=False):
+        action = s.secondary if secondary else s.primary
+        if secondary and action is None:
+            return
+        s.hide()
+        if action is not None:
+            action()
+
+    def resume(s):
+        if s.hover is not None and s.until:
+            s.until += time.monotonic() - s.hover
+        s.hover = None
 
     def hide(s):
         s.until = 0
+        s.hover = None
         s.w.withdraw()
 
-    def follow(s, cx, bottom, L, R):
+    def follow(s, cx, bottom, L, R, T=0):
         if not s.until:
             return
-        if time.time() > s.until:
+        now = time.monotonic()
+        if s.hover is None and now > s.until:
             return s.hide()
         bw, bh = s.size
-        pos = (int(max(L, min(cx - bw / 2, R - bw))), int(max(0, bottom - bh)))
+        if s.hover is not None:
+            return
+        offset = round(6 * max(0, 1 - (now - s.opened) / 0.15) ** 2) if s.opened else 0
+        pos = (int(max(L, min(cx - bw / 2, R - bw))), int(max(T, bottom - bh + offset)))
         if pos != s.pos:
             s.pos = pos
             s.w.geometry(f"+{pos[0]}+{pos[1]}")
+            s.w.deiconify()
+        tail = max(15, min(bw - 15, round(cx - pos[0])))
+        s.c.coords(s.tail, tail - 5, bh - 8, tail + 5, bh - 8, tail, bh - 1)
 
 
 class Prop:

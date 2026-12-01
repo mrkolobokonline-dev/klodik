@@ -43,7 +43,13 @@ class PetActions:
 
     def dz_act(s, tg):
         try:
-            (s.fx.close if s.dz["mode"] == "close" else s.fx.minimize)(tg["w"]["hwnd"])
+            h = tg["w"]["hwnd"]
+            if s.dz["mode"] == "close":
+                if tg["st"] == "push":
+                    s.fx.move(h, tg["l"], tg["t"])
+                s.fx.close(h)
+            else:
+                s.fx.minimize(h)
             s.dz["n"] += 1
         except Exception:  # окно уже закрылось само
             pass
@@ -61,13 +67,13 @@ class PetActions:
                     if blade >= (tg["l"] + r) / 2:
                         s.dz_act(tg)
                 elif blade >= tg["l"]:
-                    tg["st"], tg["x0"] = "push", blade
+                    tg["st"] = "push"
             if tg["st"] == "push":
                 try:
                     s.fx.move(tg["w"]["hwnd"], blade, tg["t"])
                 except Exception:
                     pass
-                if blade - tg["x0"] > 170 or blade > s.R - 60:
+                if blade >= s.R - 24:
                     s.dz_act(tg)
         if d.x > s.R + 10:
             for tg in s.dz["targets"]:
@@ -77,13 +83,21 @@ class PetActions:
             n, closed = s.dz["n"], s.dz["mode"] == "close"
             s.log("dozer_close" if closed else "dozer_minimize", f"{n} окон", "сделано")
             if not closed:                                # свёрнутые окна можно вернуть: «верни как было»
-                hw = [tg["w"]["hwnd"] for tg in s.dz["targets"] if tg["st"] == "done"]
-                s.push_undo(f"{n} окон", lambda hw=hw: [s.fx.restore(h) for h in hw])
+                windows = [tg["w"] for tg in s.dz["targets"] if tg["st"] == "done"]
+                def restore_windows():
+                    for window in windows:
+                        h = window["hwnd"]
+                        s.fx.restore(h)
+                        if not window["max"]:
+                            s.fx.move(h, *window["rect"][:2])
+                s.push_undo(f"{n} окон", restore_windows)
             s.dozer = s.dz = None
             s.state, s.timer = "idle", 2
             s.x, s.y, s.vy = float(s.R - W - 60), float(s.T + 40), 0.0
             word = "окно" if n % 10 == 1 and n % 100 != 11 else "окна" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "окон"
-            s.say(f"Чисто! {'Закрыл' if closed else 'Свернул'} {n} {word}", 4)
+            s.say(f"Чисто! Закрыл {n} {word}" if closed else f"Свернул {n} {word}\nНажми, чтобы вернуть окна", 8)
+            if not closed and n:
+                s.bubble.actions(restore_windows)
             s.emote("pride", "medium")
 
     # --- действия ---
@@ -146,8 +160,15 @@ class PetActions:
                 h, title = w["hwnd"], w["title"][:40]
                 fn, msg = {"close": (s.fx.close, "Закрыл"), "minimize": (s.fx.minimize, "Свернул"),
                            "maximize": (s.fx.maximize, "Развернул"), "focus": (s.fx.focus, "Вот оно")}[do]
-                undo = (lambda h=h: s.fx.restore(h)) if do in ("minimize", "maximize") else None
-                jobs.append({"x": x, "anim": "jump" if do in ("close", "maximize") else "dig", "action": do,
+                def restore(h=h, w=w, stow=a.get("stow")):
+                    s.fx.restore(h)
+                    if stow and not w["max"]:
+                        s.fx.move(h, *w["rect"][:2])
+
+                undo = restore if do in ("minimize", "maximize") else None
+                jobs.append({"x": x, "anim": "stow" if a.get("stow") else "jump" if do in ("close", "maximize") else "dig", "action": do,
+                             "stow": a.get("stow", False),
+                             "window": w,
                              "target": title, "undo": undo,
                              "run": lambda fn=fn, h=h, m=f"{msg}: «{title}»": (fn(h), m)[1]})
             elif do == "open":
@@ -156,7 +177,15 @@ class PetActions:
                     s.say(f"Не нашёл «{a.get('app')}»", 3)
                     continue
                 tgt, label, icon = res
-                jobs.append({"x": sx, "anim": "dig", "icon": icon, "action": "open", "target": label,
+                executable = os.path.basename(tgt).lower()
+                existing = next((w for w in s.windows() if executable.endswith(".exe") and w["proc"].lower() == executable), None)
+                if existing:
+                    left, _, right, _ = existing["rect"]
+                    center = sx if existing["min"] else max(s.L + W / 2, min((left + right) / 2, s.R - W / 2))
+                    jobs.append({"x": center, "anim": "knock", "icon": icon, "action": "open", "target": label,
+                                 "run": lambda h=existing["hwnd"], label=label: (s.fx.focus(h), f"Вот {label}")[1]})
+                    continue
+                jobs.append({"x": sx, "anim": "launch", "icon": icon, "action": "open", "target": label,
                              "run": lambda tgt=tgt, label=label: (s.fx.start(tgt), f"Запускаю {label}!")[1]})
             elif do == "url":
                 url = str(a.get("url", ""))
@@ -175,7 +204,10 @@ class PetActions:
                     n, m = 1, "Музыка: есть!"
                 if n:
                     back = {0xAF: 0xAE, 0xAE: 0xAF, 0xAD: 0xAD, 0xB3: 0xB3}.get(vk)   # обратное действие для отката
-                    jobs.append({"x": None, "anim": "dance", "action": do, "target": m,
+                    audio_level = getattr(s.fx, "audio_level", lambda: None)
+                    before = audio_level() if do != "media" else None
+                    jobs.append({"x": None, "anim": "volume" if do != "media" else "dance", "action": do,
+                                 "level_step": a.get("step", 0), "level_before": before, "target": m,
                                  "undo": (lambda b=back, n=n: s.fx.keys(b, n)) if back else None,
                                  "run": lambda vk=vk, n=n, m=m: (s.fx.keys(vk, n), m)[1]})
         s.jobs += jobs
@@ -199,9 +231,17 @@ class PetActions:
                 s.push_undo(j.get("target", ""), j["undo"])
         except Exception as e:  # программа не нашлась, окно уже закрыто и т. п.
             msg = f"Не вышло: {e}"
+        else:
+            if j["anim"] == "volume" and (level := getattr(s.fx, "audio_level", lambda: None)()) is not None:
+                j["level_after"] = level
+                msg = "Звук выключен" if level[1] else f"Громкость {level[0]}%"
         s.log(j.get("action", "?"), j.get("target", ""), msg)
-        s.say(msg, 3, j.get("icon"))
-        if j.get("icon") or j["anim"] == "dig":
+        if j.get("stow") and not msg.startswith("Не вышло:"):
+            s.say(msg + "\nНажми, чтобы вернуть окно", 8, j.get("icon"))
+            s.bubble.actions(j["undo"])
+        else:
+            s.say(msg, 3, j.get("icon"))
+        if j.get("icon") or j["anim"] in ("dig", "launch"):
             s.carry = (j.get("icon") or "box", s.clock + 1.2)
         s.mood_add(1)
 
@@ -217,7 +257,15 @@ class PetActions:
             s.x += s.dir * min(RUN * dt, abs(j["x"] - cx))
             return
         s.job_t += dt
-        if j["anim"] != "jump" and not s.job_fired and s.job_t >= 0.8:
+        trigger = 1.2 if j["anim"] == "launch" and s.prefs.get("anim") != "min" else 0.8
+        if j["anim"] == "stow" and not s.job_fired and not j["window"]["max"] and s.prefs.get("anim") != "min":
+            left, top = j["window"]["rect"][:2]
+            stage = min(1, s.job_t / trigger)
+            edge = s.R - 36
+            h = j["window"]["hwnd"]
+            s.fx.move(h, left + (edge - left) * stage, top)
+            s.x = min(s.R - W, max(s.L, left + (edge - left) * stage - W / 2))
+        if j["anim"] != "jump" and not s.job_fired and s.job_t >= trigger:
             s.fire_job()
         if s.job_fired and s.job_t >= s.job_fire_t + 0.5 and s.y >= s.ground:
             s.next_job()

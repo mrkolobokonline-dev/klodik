@@ -2,6 +2,7 @@
 внутри экранчик-LCD, где живёт Клодик, аппаратные переключатели и клавиши, которые нажимаются.
 Всё рисуется на Canvas: скругления — сглаженные многоугольники, объём — слои со сдвигом (без альфы и размытия)."""
 import os
+import time
 import tkinter as tk
 
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fonts")
@@ -51,6 +52,67 @@ def klodik(c, x, y, cell, color="#d97757", eye="#1b1b1b", legs=0, sleep=False, t
         px(col, 7, 1, 2 if (not sleep and i % 2 == legs) else 3)
     for col in (4, 11):
         px(col, 3 if sleep else 2, 1, 1 if sleep else 2, eye)
+
+
+GLYPHS = {                                       # жирные пиксельные буквы 6×7 (у Pixelify Sans сломана «К»)
+    "К": ("XX..XX", "XX.XX.", "XXXX..", "XXX...", "XXXX..", "XX.XX.", "XX..XX"),
+    "Л": ("..XXXX", ".XX.XX", ".XX.XX", ".XX.XX", ".XX.XX", "XX..XX", "XX..XX"),
+    "О": (".XXXX.", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", ".XXXX."),
+    "Д": ("..XXXX", ".XX.XX", ".XX.XX", ".XX.XX", ".XX.XX", "XXXXXX", "XX..XX"),
+    "И": ("XX..XX", "XX..XX", "XX.XXX", "XXXXXX", "XXX.XX", "XX..XX", "XX..XX"),
+}
+LCD_OFF = "#a0aa8b"                              # незажжённый пиксель экранчика
+
+
+def wordmark(c, x, y, cell, text="КЛОДИК", tag="logo", animate=True):
+    """Логотип клетками, как на настоящем LCD: сетка незажжённых пикселей, буквы загораются слева направо (300 мс)."""
+    cols = len(text) * 7 - 1
+    lit = [[] for _ in range(cols)]
+    for n, ch in enumerate(text):
+        for r, line in enumerate(GLYPHS[ch]):
+            for i, value in enumerate(line):
+                if value == "X":
+                    lit[n * 7 + i].append(r)
+    pixels = [[] for _ in range(cols)]
+    for col, rows in enumerate(lit):
+        for row in range(7):
+            pixel = c.create_rectangle(
+                x + col * cell, y + row * cell, x + (col + 1) * cell - 1, y + (row + 1) * cell - 1,
+                fill=LCD_OFF, outline="", tags=tag + "off",
+            )
+            if row in rows:
+                pixels[col].append(pixel)
+
+    def light(col):
+        for pixel in pixels[col]:
+            c.itemconfigure(pixel, fill=INK, tags=tag)
+
+    if animate:
+        pending = []
+        started = time.monotonic()
+        interval = 0.3 / (cols - 1)
+
+        def step(col):
+            pending.clear()
+            elapsed = time.monotonic() - started
+            last = min(cols - 1, int(elapsed / interval))
+            for current in range(col, last + 1):
+                light(current)
+            if last + 1 < cols:
+                delay = max(1, round(1000 * ((last + 1) * interval - elapsed)))
+                pending.append(c.after(delay, step, last + 1))
+
+        def cancel_animation(_event):
+            for timer in pending:
+                c.after_cancel(timer)
+            pending.clear()
+
+        c.bind("<Destroy>", cancel_animation, add="+")
+        step(0)
+    else:
+        for col in range(cols):
+            light(col)
+    return cols * cell, 7 * cell
 
 
 class Device:
@@ -148,8 +210,8 @@ def installer_view(root, on_install, on_cancel, have_ai=False):
     d = Device(root, 420, 560)
     lx1, ly1, lx2, ly2 = d.lcd(32, 36, 388, 276)
     c = d.c
-    c.create_text(lx1 + 20, ly1 + 22, text="КЛОДИК", anchor="nw", fill=INK, font=(MONO, 28, "bold"))
-    c.create_text(lx1 + 22, ly1 + 66, text="Помощник, который живёт\nвнизу экрана.", anchor="nw", fill=INK,
+    wordmark(c, lx1 + 20, ly1 + 20, 6)                    # пиксельный логотип загорается при открытии
+    c.create_text(lx1 + 22, ly1 + 74, text="Помощник, который живёт\nвнизу экрана.", anchor="nw", fill=INK,
                   font=(MONO, 12), tags="pitch")
     floor = ly2 - 18
     c.create_line(lx1 + 14, floor, lx2 - 14, floor, fill=INK_DIM, width=2, tags="floor")
@@ -255,6 +317,8 @@ class MenuView:
         slide(s.top, s.x, s.y + 18, s.x, s.y)              # выпрыгивает из Клодика вверх
         s.top.bind("<Escape>", lambda _: s.close())
         s.top.focus_force()
+        s.mouse_down = True  # отпускаем кнопку, которой открыли меню, прежде чем ловить новый клик
+        s.watch_id = None
         s._watch()
 
     def _inside(s, win, px, py):
@@ -263,16 +327,21 @@ class MenuView:
 
     def _watch(s):
         """Клик мимо меню — закрыть (окна без рамки не всегда получают фокус, поэтому смотрим на мышь)."""
+        s.watch_id = None
         if not s.top.winfo_exists():
             return
         import ctypes
         down = any(ctypes.windll.user32.GetAsyncKeyState(b) & 0x8000 for b in (1, 2))
         px, py = s.top.winfo_pointerxy()
-        if down and not (s._inside(s.top, px, py) or s._inside(s.panel, px, py)):
+        if down and not s.mouse_down and not (s._inside(s.top, px, py) or s._inside(s.panel, px, py)):
             return s.close()
-        s.top.after(50, s._watch)
+        s.mouse_down = down
+        s.watch_id = s.top.after(50, s._watch)
 
     def close(s):
+        if s.watch_id is not None and s.top.winfo_exists():
+            s.top.after_cancel(s.watch_id)
+            s.watch_id = None
         for w in (s.panel, s.top):
             if w and w.winfo_exists():
                 w.destroy()
@@ -496,7 +565,7 @@ def say(d, text, color=INK):
     """Строка состояния на экранчике (ошибки — тем же экраном, без всплывающих окон)."""
     lx1, ly1 = d.lcd_box[:2]
     d.c.delete("pitch", "status")
-    d.c.create_text(lx1 + 22, ly1 + 66, text=text, anchor="nw", fill=color, font=(MONO, 12), tags="status",
+    d.c.create_text(lx1 + 22, ly1 + 74, text=text, anchor="nw", fill=color, font=(MONO, 12), tags="status",
                     width=d.lcd_box[2] - lx1 - 40)
 
 
@@ -511,7 +580,7 @@ def progress(d, frac, text=""):
                            fill=INK if i < lit else INK_DIM, outline="", tags="cells")
     px = x0 + max(0, lit - 1) * cw - 30
     klodik(c, px, floor - 18 - 10 * 4 - 1, 4, legs=lit % 2)    # стоит на ячейках
-    c.create_text(lx1 + 22, ly1 + 66, text=text, anchor="nw", fill=INK, font=(MONO, 12), tags="status")
+    c.create_text(lx1 + 22, ly1 + 74, text=text, anchor="nw", fill=INK, font=(MONO, 12), tags="status")
 
 
 if __name__ == "__main__":                         # предпросмотр: python -m klodik.device

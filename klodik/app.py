@@ -49,13 +49,15 @@ def main():
     ctypes.windll.winmm.timeBeginPeriod(1)                      # точные таймеры для 144 Гц
     root = tk.Tk()
     root.report_callback_exception = lambda *exc: log_error("".join(traceback.format_exception(*exc)))
-    Pet(root)
+    Pet(root, welcome="--welcome" in sys.argv)
     root.mainloop()
 
 
 def supervise():
     """Сторож: запускает Клодика и поднимает его снова, если тот упал (выход не через «Выход»)."""
     cmd = [sys.executable] + ([] if FROZEN else [os.path.abspath(sys.argv[0])]) + ["--child"]
+    if "--welcome" in sys.argv:
+        cmd.append("--welcome")
     falls = []
     while True:
         code = subprocess.call(cmd)

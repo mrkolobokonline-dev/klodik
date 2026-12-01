@@ -99,7 +99,16 @@ class PetSafety:
     # --- «Стоп» ---
     def stop_all(s):
         """Немедленно прервать всё: задания, бульдозер, речь, игру, ожидание ответа ИИ, вопросы."""
+        if s.job and s.job.get("stow") and s.job_phase == "act" and not s.job_fired:
+            window = s.job["window"]
+            if not window["max"]:
+                s.fx.move(window["hwnd"], *window["rect"][:2])
         s.jobs, s.job = [], None
+        if s.dz:
+            for target in s.dz["targets"]:
+                if target["st"] == "push":
+                    s.fx.move(target["w"]["hwnd"], target["l"], target["t"])
+            s.dz = None
         if s.dozer:
             s.dozer.destroy()
             s.dozer = s.dz = None
