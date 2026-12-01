@@ -21,7 +21,7 @@ from .pet_prefs import PetPrefs
 from .looks import hourglass, paint2, particles
 from .pet_scenes import PetScenes
 from .pet_brain import PetBrain
-from .anim import EMO, Emotions, micro, trick
+from .anim import EMO, Emotions, micro, trick, dance_pose
 from .ai import AI, parse_json
 from .pet_soul import PetSoul
 from .pet_desk import PetDesk
@@ -462,6 +462,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                         s.landed_hard(s.vy * s.vy / (2 * G))
                     s.y, s.vy, s.vx = s.ground, 0.0, 0.0
             return
+        if st == "dance" and s.dance_style == "jumps" and int(s.clock * 1.5) != s.hop_n:
+            s.hop_n, s.vy = int(s.clock * 1.5), -190.0      # танец «прыжки»: прыжок на каждый такт
         pose = s.pose
         if pose and st in ("idle", "walk") and not s.surface:  # движения из клипа эмоции
             if id(s.emo.clip) != s.hook_id:                # один раз на клип
@@ -619,6 +621,10 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
               "mouth": mouth, "hat": hat, "ground": not air}
         if air and s.vy < -120:                            # летит вверх — вытянулся
             sp["stretch"] = 1
+        if st == "dance":                                  # стиль танца поверх базового качания
+            dp = dance_pose(s.dance_style, t)
+            sway = dp.pop("sway", sway)
+            sp.update(dp)
         anim = s.prefs.get("anim", "max")
         pose = s.pose if s.pose and st not in ("sleep", "job", "dozer_out", "drag") else None
         if not pose and st in ("idle", "walk") and not air and not blink:

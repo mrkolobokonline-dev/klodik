@@ -130,7 +130,7 @@ def paint2(c, ox, oy, sp):
         px(col, 7, 1, (2 if lifted else 3) - squash, lo)
     hat, sh = sp.get("hat", "none"), sp.get("sh", 0)
     eyes = sp.get("eyes", "open")
-    if hat not in FACE:
+    if hat not in FACE and eyes != "back":                 # «back» — повернулся спиной (вертушка)
         for i, col in enumerate((4 + sh, 11 + sh)):
             row, h = {"open": (2, 2), "closed": (3, 1), "up": (1, 2), "down": (3, 2), "wide": (1, 3), "angry": (2, 2),
                       "happy": (2, 1), "side": (2, 2)}.get(eyes, (2, 2))

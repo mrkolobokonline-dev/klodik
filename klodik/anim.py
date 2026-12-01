@@ -112,6 +112,24 @@ class Emotions:
         return pose
 
 
+DANCES = ("classic", "robot", "spin", "jumps")
+SPIN = ({"sh": 0, "arms": "up"}, {"sh": 1, "arms": "out"}, {"eyes": "back", "arms": "up"}, {"sh": -1, "arms": "out"})
+
+
+def dance_pose(style, t):
+    """Поза танца в момент t. classic рисует сам Pet.draw (качается); robot — рывками, как робот;
+    spin — вертушка (лицо → бок → спина → бок); jumps — прыжки (сами прыжки — в Pet.update)."""
+    if style == "robot":
+        n = int(t * 4)
+        return {"arms": ("out", "up", "hips", "down")[n % 4], "sh": (-1, 1)[n // 2 % 2], "eyes": "open",
+                "mouth": 0, "legs": -1, "squash": 0, "sway": 0}
+    if style == "spin":
+        return {"legs": int(t * 8) % 2, "squash": 0, "sway": 0, "eyes": "happy", **SPIN[int(t * 5) % 4]}
+    if style == "jumps":
+        return {"arms": "up", "eyes": "happy", "mouth": "smile", "sway": 0}
+    return {}
+
+
 TRICKS = (("stretch", 1.6), ("sit", 4.0), ("scratch", 1.8), ("book", 6.0), ("look", 2.4))
 
 

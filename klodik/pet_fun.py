@@ -7,6 +7,7 @@ from .monitor import *  # noqa: F401,F403
 from .brain import *  # noqa: F401,F403
 from .voice import *  # noqa: F401,F403
 from .sprites import *  # noqa: F401,F403
+from .anim import DANCES
 
 PERSONAS = {
     "kind": ("Добряк", "Ты добрый, весёлый и заботливый.", ["Сейчас!", "Бегу!", "Есть!", "Щас сделаю"]),
@@ -67,6 +68,7 @@ class PetFun:
         s.meter = AudioMeter()
         s.loud, s.quiet = 0.0, 0.0                    # сколько секунд подряд громко / тихо
         s.pokes, s.angry_until, s.wow_until, s.dance_until = [], 0.0, 0.0, 0.0
+        s.dance_style, s.hop_n = "classic", 0
         s.game = None
         s.cur_game, s.game_started = None, 0.0
 
@@ -143,15 +145,16 @@ class PetFun:
         else:
             s.quiet, s.loud = s.quiet + dt, 0.0 if s.quiet > 1 else s.loud
         if s.state in ("idle", "walk") and not s.surface and s.loud > 2.5 and not s.busy:
-            s.state, s.timer = "dance", 9999
+            s.state, s.timer, s.dance_style = "dance", 9999, random.choice(DANCES)
             if random.random() < 0.4:
                 s.say(random.choice(["Музыка! Танцуем!", "О, качает!", "Йе-е!"]), 2)
         elif s.state == "dance" and s.quiet > 3:
             s.state, s.timer = "idle", 2
 
-    def dance(s, secs=6):
+    def dance(s, secs=6, style=None):
         s.drop()
         s.state, s.timer, s.dance_until = "dance", 9999, s.clock + secs
+        s.dance_style = style or random.choice(DANCES)
         s.say(random.choice(["Смотри, как умею!", "Тыц-тыц-тыц!", "Диско!"]), 2, speak=True)
 
     # --- эмоции (машина клипов — anim.py, словарь — data/emotions.json) ---
@@ -352,8 +355,10 @@ class PetFun:
             return lambda: s.set_working(True)
         if re.search(r"я (?:закончил|освободился)|можно мешать|хватит работать", seg):
             return lambda: s.set_working(False)
-        if re.search(r"потанцуй|станцуй|танцуй", seg):
-            return s.dance
+        if re.search(r"потанцуй|станцуй|танцуй|попрыгай", seg):
+            style = next((v for k, v in (("робот", "robot"), ("вертуш", "spin"), ("крут", "spin"), ("прыг", "jumps"))
+                          if k in seg), None)
+            return lambda: s.dance(style=style)
         if re.search(r"(?:открой|покажи)\s+настройки|^настройки$", seg):
             return s.open_settings
         if re.search(r"проверь обновлени|обновись", seg):

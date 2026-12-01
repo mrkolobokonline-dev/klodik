@@ -855,6 +855,12 @@ def selftest():
     p.landed_t, p.key = p.clock, None                       # только что приземлился: пыль из-под лапок
     p.draw()
     assert any(p.c.itemcget(i, "fill") == "#d8cfc4" for i in p.c.find_all())
+    from .anim import dance_pose                            # танцы: робот, вертушка (спиной — без глаз), прыжки
+    assert dance_pose("spin", 0.45)["eyes"] == "back" and dance_pose("robot", 0)["arms"] == "out"
+    assert dance_pose("classic", 1) == {} and dance_pose("jumps", 1)["arms"] == "up"
+    p.dance(1, style="robot")
+    assert p.state == "dance" and p.dance_style == "robot"
+    p.state, p.timer, p.dance_until = "idle", 2, 0.0
     from .anim import trick                                 # мелочи без дела: по кругу раз в 40 с, «минимум» — без них
     assert trick(0.5, "max")["arms"] == "up" and trick(41, "max")["squash"] == 2 and trick(121, "max")["book"]
     assert trick(20, "max") == {} and trick(0.5, "min") == {} and trick(81, "moderate")["squash"] == 2
