@@ -45,6 +45,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         s.L, s.T, s.R, s.B = work_area()
         s.start_x = start_button_x(s.L, s.R)
         s.x, s.y, s.vy = float(random.randint(s.L, s.R - W)), float(s.B - H), 0.0
+        s.landed_t = -9.0                                  # когда приземлился: сплющиться и пыль
         s.dir, s.state, s.timer, s.target = 1, "walk", 6.0, None
         s.press, s.dragging, s.pos, s.key = None, False, None, None
         s.bubble, s.inp, s.thinking, s.history = Bubble(root), None, False, []
@@ -446,10 +447,12 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             if s.job and s.job_phase == "act" and s.job["anim"] == "jump" and not s.job_fired and s.vy >= 0:
                 s.fire_job()                              # на вершине прыжка «бьёт» по окну
             if s.vy > 0:
+                if s.vy > 150 and s.y >= s.ground - 0.5:
+                    s.landed_t = s.clock
                 land = None if s.surface or st not in LANDABLE else s.find_landing(prev, s.y, cx)
                 if land:
                     s.surface, s.surf, s.edge_go = land[0], land[1], False
-                    s.y, s.vy = float(land[1][1] - H), 0.0
+                    s.y, s.vy, s.landed_t = float(land[1][1] - H), 0.0, s.clock
                     if st == "climb":
                         s.state, s.timer = "idle", random.uniform(3, 8)
                     if random.random() < 0.5:
