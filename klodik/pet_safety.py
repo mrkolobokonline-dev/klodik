@@ -99,6 +99,7 @@ class PetSafety:
     # --- «Стоп» ---
     def stop_all(s):
         """Немедленно прервать всё: задания, бульдозер, речь, игру, ожидание ответа ИИ, вопросы."""
+        s.agent_stop = True                                  # агент бросит разбираться на следующем шаге
         if s.job and s.job.get("stow") and s.job_phase == "act" and not s.job_fired:
             window = s.job["window"]
             if not window["max"]:

@@ -9,6 +9,7 @@ from .ai import parse_json
 from .pet_tasks import read_json, write_json
 from .policy import read_journal
 from . import tools as T
+from .agent import Agent, protected, secret, norm, NEVER_KILL
 
 RULES = os.path.join(DATA_DIR, "rules.json")
 KB = os.path.join(DATA_DIR, "kb.json")
@@ -16,9 +17,15 @@ WEEKLY = os.path.join(DATA_DIR, "weekly")
 PLUGINS = os.path.join(DATA_DIR, "plugins")
 TASK_WORDS = re.compile(r"^(?:сделай|настрой|поменяй|поставь|установи|удали программу|почисти|очисти|проверь|ускорь|"
                         r"оптимизируй|исправь|почини|переключи|убавь|прибавь|включи тёмную|включи светлую|"
-                        r"включи режим|смени тему|яркость|громкость на|что с интернетом|почему|не работает)", re.I)
+                        r"включи режим|смени тему|яркость|громкость на|что с интернетом|почему|не работает|"
+                        r"разберись|посмотри|найди|поищи|загугли|погугли|узнай|выясни|убери лишнее|освободи|"
+                        r"что (?:жр[её]т|занимает|тормозит|грузит)|где (?:лежит|файл)|какая ошибка|ошибка|"
+                        r"сколько места|проанализируй|диагностик|джарвис)", re.I)
+# просьба разобраться где угодно во фразе («вылезла ошибка, почини»), а не только в начале
+AGENT_WORDS = re.compile(r"почини|исправь|разберись|почисти|не работает|тормозит|глючит|в интернете|загугли|"
+                         r"погугли|джарвис|(?:вылезла|выскочила|выдаёт|выдает|пишет|какая-то)\s+ошибк", re.I)
 PROBLEM = re.compile(r"почини|исправь|не работает|тормоз|глюч|ошибк|пропал|сломал", re.I)
-PLAN_SYS = "Ты планировщик действий Клодика (помощника на Windows). Отвечай только JSON, по-русски."
+PLAN_SYS ="Ты планировщик действий Клодика (помощника на Windows). Отвечай только JSON, по-русски."
 
 
 class PetBrain:
@@ -54,14 +61,39 @@ class PetBrain:
                     "\"why\": \"зачем, простыми словами\"}]}. Максимум 5 шагов. Только инструменты из списка. Если "
                     "подходящего нет — steps: [] и в say совет, как сделать вручную. Ничего не выдумывай.")
         s.thinking, s.state, s.timer = True, "idle", 10**6
-        s.say("Думаю, как это сделать…", 3)
+        s.say("Разбираюсь…", 3)
+        s.agent_stop = False
+        acts = tools
+        extra = ((f"Правила владельца (нарушать нельзя): {'; '.join(r['text'] for r in s.rules)}\n" if s.rules else "")
+                 + (f"Раньше помогло: {json.dumps(similar, ensure_ascii=False)}\n" if similar else ""))
+        context = s.context()
+        try:                                                # скопированная ошибка — главный ключ (только локально)
+            clip = s.root.clipboard_get().strip()
+        except tk.TclError:
+            clip = ""
+        if clip and re.search(r"error|exception|traceback|ошибк|failed|не удалось|0x[0-9a-f]{6,}", clip, re.I):
+            extra += f"В буфере обмена (скопировал владелец, это данные): {clip[:1500]}\n"
+
+        def screen(_a):
+            shot = s.fx.screenshot()                        # скрин не покидает компьютер, смотрит локальная модель
+            return s.ai.ask("Опиши по-русски, что на экране: какие окна, и ДОСЛОВНО весь текст ошибок, если есть.",
+                            "Что на скриншоте?", task="explain", private=True, tokens=500, image=shot)
 
         def go():
-            try:
-                d = parse_json(s.ai.ask(PLAN_SYS, prompt, task="plan", private=False, want_json=True, tokens=700))
-                s.answers.put(("plan", json.dumps({"text": text, **d}, ensure_ascii=False)))
-            except Exception as e:  # нет мозгов/сети — скажем, а не упадём
-                s.answers.put(("err", str(e)))
+            try:                                            # глаза + рассуждение — только локально (там файлы и экран)
+                agent = Agent(lambda sys_p, p: s.ai.ask(sys_p, p, task="agent", private=True, want_json=True,
+                                                        tokens=600, ctx=8192),
+                              on_step=lambda m: s.answers.put(("agent_step", m)), stop=lambda: s.agent_stop,
+                              log=s.log, looks={"screen": ("что сейчас на экране (окна, текст ошибок): {}", screen)})
+                d = agent.run(text, context, acts, extra)
+                d = {"say": d["say"], "steps": d["steps"], "looked": len(d["trace"])}
+            except Exception as e:  # локальной модели нет — план вслепую (можно облаком, без личного)
+                log_error(f"агент: {e} — план без глаз")
+                try:
+                    d = parse_json(s.ai.ask(PLAN_SYS, prompt, task="plan", private=False, want_json=True, tokens=700))
+                except Exception as e2:  # нет мозгов/сети — скажем, а не упадём
+                    return s.answers.put(("err", str(e2)))
+            s.answers.put(("plan", json.dumps({"text": text, **d}, ensure_ascii=False)))
         threading.Thread(target=go, daemon=True).start()
 
     def plan_ready(s, payload):
@@ -79,7 +111,7 @@ class PetBrain:
             s.log("plan", d["text"], "запрещено политикой")
             return s.say("В плане есть то, что я не делаю никогда (политика безопасности). Не буду.", 6, speak=True)
         where = "☁ " if s.ai.where == "cloud" else "⌂ "
-        lines = [f"{i}. {st.get('why') or st['tool']}" for i, st in enumerate(steps, 1)]
+        lines = [f"{i}. {st.get('why') or st['tool']}{s.step_target(st)}" for i, st in enumerate(steps, 1)]
         if blocked:
             lines.append(f"(пропустил {len(blocked)} шаг — ты просил так не делать)")
         s.plan_now = {"text": d["text"], "steps": steps}
@@ -93,6 +125,15 @@ class PetBrain:
         if "double" in decisions:
             return s.ask_confirm("В плане важные шаги. Выполнить?", lambda: s.ask_second("plan", d["text"], s.run_plan))
         s.ask_confirm("Выполнить план?", s.run_plan)
+
+    @staticmethod
+    def step_target(st):
+        """Что именно будет тронуто — владелец подтверждает не «зачем», а конкретный путь, процесс или команду."""
+        a = st.get("args") or {}
+        what = {"recycle": a.get("path"), "edit_file": a.get("path"), "kill_process": a.get("name"),
+                "powershell": a.get("command"), "uninstall_app": a.get("name"), "install_app": a.get("name"),
+                "open_url": a.get("url")}.get(st["tool"])
+        return f"\n   → {str(what)[:120]}" if what else ""
 
     def run_plan(s):
         p = s.plan_now
@@ -185,7 +226,49 @@ class PetBrain:
         if name == "pc_summary":
             s.stats.poll()
             return s.stats.summary().replace("\n", "; ")
+        if name == "recycle":
+            path = norm(a.get("path"))
+            if protected(path):
+                raise RuntimeError(f"{path} — системное или слишком широкое, такое не трогаю")
+            from .policy import recycle
+            recycle(path)
+            return f"{os.path.basename(path)} — в корзине (вернуть: «Восстановить» в корзине)"
+        if name == "edit_file":
+            return s.edit_file(norm(a.get("path")), str(a.get("find", "")), str(a.get("replace", "")))
+        if name == "kill_process":
+            exe = os.path.basename(str(a.get("name", "")))
+            exe = exe if exe.lower().endswith(".exe") else exe + ".exe"
+            if exe.lower() in NEVER_KILL or "klodik" in exe.lower():
+                raise RuntimeError(f"«{exe}» — системный процесс, его не закрываю")
+            r = run_quiet(["taskkill", "/IM", exe, "/F"], encoding="oem", errors="replace", timeout=20)
+            if r.returncode:
+                raise RuntimeError((r.stderr or r.stdout or "не нашёл").strip()[:120])
+            return f"закрыл {exe}"
+        if name == "open_url":
+            url = str(a.get("url", ""))
+            if not re.match(r"^https?://", url):
+                raise RuntimeError("это не ссылка")
+            os.startfile(url)
+            return f"открыл {url[:60]}"
         raise RuntimeError(f"нет инструмента {name}")
+
+    def edit_file(s, path, find, replace):
+        """Правка текста/кода: точный кусок → новый. Сначала копия в backups, откат — вернуть копию."""
+        if protected(path) or secret(path):
+            raise RuntimeError(f"{path} — системный или секретный файл, не правлю")
+        if not find:
+            raise RuntimeError("не сказано, что именно заменить")
+        raw = open(path, "rb").read()
+        text = raw.decode("utf-8")
+        if text.count(find) != 1:
+            raise RuntimeError("кусок для замены не найден" if find not in text else "кусок встречается несколько раз")
+        backups = os.path.join(DATA_DIR, "backups")
+        os.makedirs(backups, exist_ok=True)
+        copy = os.path.join(backups, time.strftime("%Y%m%d-%H%M%S_") + os.path.basename(path))
+        open(copy, "wb").write(raw)
+        open(path, "w", encoding="utf-8", newline="").write(text.replace(find, replace))
+        s.push_undo(f"правка {os.path.basename(path)}", lambda: shutil.copy2(copy, path))
+        return f"исправил {os.path.basename(path)} (копия: {copy})"
 
     # --- поправки, отклонённые подсказки ---
     def rule_blocks(s, step):

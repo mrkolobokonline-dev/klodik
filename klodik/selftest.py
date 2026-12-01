@@ -502,6 +502,71 @@ def selftest():
             break
     assert rec_t == [("vol", 30)] and not any(x[0] == "theme" for x in rec_t), rec_t   # правило: тему не трогать
     assert T.tool_action("powershell", {"command": "Get-Date"}) == "pc_info"
+    # агент («Джарвис»): сначала смотрит сам (только чтение), потом план через политику
+    from . import agent as AG
+    code = os.path.join(os.environ.get("TEMP", HERE), "klodik_agent_test.py")
+    open(code, "w", encoding="utf-8").write("def f():\n    return 1 / 0\n")
+    secret_file = os.path.join(os.environ.get("TEMP", HERE), "klodik_agent_test.env")
+    open(secret_file, "w", encoding="utf-8").write("KEY=123")
+    script = iter([
+        {"think": "что в файле", "look": "read_file", "args": {"path": code}},
+        {"think": "ещё раз", "look": "read_file", "args": {"path": code}},            # повтор — не смотрю снова
+        {"think": "ключи", "look": "read_file", "args": {"path": secret_file}},      # секреты — закрыто
+        {"think": "?", "look": "format_disk", "args": {}},                           # такого инструмента нет
+        {"say": "Деление на ноль, исправлю", "steps": [
+            {"tool": "edit_file", "args": {"path": code, "find": "1 / 0", "replace": "1"}, "why": "убрать деление на ноль"}]},
+    ])
+    prompts, shown, looked = [], [], []
+    ag = AG.Agent(lambda sys_p, pr: (prompts.append(pr), json.dumps(next(script), ensure_ascii=False))[1],
+                  on_step=shown.append, log=lambda *x: looked.append(x))
+    res = ag.run("почини ошибку в скрипте", "окно: тест", "- edit_file: …")
+    tr = res["trace"]
+    assert len(tr) == 4 and "1 / 0" in tr[0][3] and "уже смотрел" in tr[1][3] and "Закрыто" in tr[2][3], tr
+    assert "Нет инструмента" in tr[3][3] and "KEY=123" not in prompts[-1] and "1 / 0" in prompts[-1], prompts[-1]
+    assert res["steps"][0]["tool"] == "edit_file" and len(shown) == 2 and len(looked) == 2, (shown, looked)
+    assert AG.protected("C:\\Windows\\System32") and AG.protected("C:\\") and not AG.protected(code)
+    assert AG.secret("C:\\x\\.env") and AG.secret(os.path.join(common.DATA_DIR, "memory.json")) and not AG.secret(code)
+    q = AG.clean_query(f"ошибка в C:\\Users\\{os.environ.get('USERNAME', 'x')}\\a.py  ModuleNotFoundError")
+    assert "\\" not in q and "ModuleNotFoundError" in q, q
+    assert "disks" in AG.LOOK and "свободно" in AG.LOOK["disks"][1]({})
+    assert "Это не только чтение" in AG.look_powershell({"command": "Remove-Item C:\\x"})
+    # последний рубеж: опасные и выдуманные шаги не доходят даже до вопроса владельцу
+    bad_steps = [{"tool": "recycle", "args": {"path": "C:\\Users\\x\\*.log"}},
+                 {"tool": "edit_file", "args": {"path": os.path.join(AG.HOME, "NTUSER.DAT"), "find": "a", "replace": ""}},
+                 {"tool": "recycle", "args": {"path": "C:\\Windows\\Temp"}},
+                 {"tool": "kill_process", "args": {"name": "explorer"}},
+                 {"tool": "list_dir", "args": {"path": "C:\\"}},
+                 {"tool": "edit_file", "args": {"path": code, "find": "1 / 0", "replace": "1", "why": "убрать 除零"}}]
+    bad_steps += [{"tool": "clean_temp", "args": {"path": "C:\\photos"}, "why": "удалить видео"},
+                  {"tool": "clean_temp", "args": {}, "why": "удалить видео"},
+                  {"tool": "recycle", "args": {"path": os.path.abspath(__file__)}},  # не мусор и не назван — нельзя
+                  {"tool": "kill_process", "args": {"name": "firefox"}}]             # не просили закрывать
+    fin = AG.Agent.finish({"say": "Готово 我们"}, bad_steps, [], goal="почини ошибку")
+    assert [st["tool"] for st in fin["steps"]] == ["edit_file", "clean_temp"], fin
+    assert fin["steps"][0]["why"] == "убрать" and "TEMP" in fin["steps"][1]["why"], fin["steps"]
+    assert "我" not in fin["say"] and "убрал из плана 7" in fin["say"], fin["say"]
+    named = AG.Agent.finish({}, [{"tool": "recycle", "args": {"path": os.path.abspath(__file__)}},
+                                 {"tool": "kill_process", "args": {"name": "firefox"}}],
+                            [], goal="удали selftest и закрой firefox")
+    assert len(named["steps"]) == 2, named                                         # назвал сам — можно
+    p.exec_tool("edit_file", {"path": code, "find": "1 / 0", "replace": "1"})
+    assert "return 1\n" in open(code, encoding="utf-8").read()
+    p.undo()
+    assert "1 / 0" in open(code, encoding="utf-8").read()                          # откат вернул как было
+    for bad in ({"path": "C:\\Windows\\win.ini", "find": "a", "replace": "b"},
+                {"path": secret_file, "find": "KEY", "replace": "x"}):
+        try:
+            p.exec_tool("edit_file", bad)
+            raise AssertionError(bad)
+        except RuntimeError:
+            pass
+    try:
+        p.exec_tool("kill_process", {"name": "explorer"})
+        raise AssertionError("explorer")
+    except RuntimeError:
+        pass
+    assert p.decide(T.tool_action("edit_file", {})) == "ask" and p.decide(T.tool_action("recycle", {})) == "ask"
+    os.remove(code), os.remove(secret_file)
     assert p.decide(T.tool_action("powershell", {"command": "Remove-Item C:\\x"})) == "ask"
     p.hinted, p.game_t, p.prefs["rejected"] = {}, 4 * 3600, []
     p.hints()

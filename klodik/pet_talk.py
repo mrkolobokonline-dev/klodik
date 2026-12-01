@@ -1,6 +1,6 @@
 """Разговор и команды, таймеры, фото, друг."""
 from .looks import skins
-from .pet_brain import TASK_WORDS
+from .pet_brain import TASK_WORDS, AGENT_WORDS
 from .common import *  # noqa: F401,F403
 from .apps import *  # noqa: F401,F403
 from .winapi import *  # noqa: F401,F403
@@ -245,7 +245,7 @@ class PetTalk:
         if not allow_chat:                                    # 20 с после команды — только команды, не болтовня
             s.emote("doubt", "light")
             return s.say(f"«{text}» — не понял", 2)
-        if TASK_WORDS.match(text.strip()) and s.brain != "none":   # задача на компе — план инструментами, а не болтовня
+        if (TASK_WORDS.match(text.strip()) or AGENT_WORDS.search(text)) and s.brain != "none":   # задача на компе — план инструментами, а не болтовня
             return s.plan_task(text)
         s.day_note("chat", "")
         if s.on_user_text(text) == "support":                 # плохой день: тепло и просто, ничего не запоминаю
