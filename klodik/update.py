@@ -2,7 +2,7 @@
 {"repo": "имя/репозиторий"}). Пока он пустой — обновления выключены."""
 from .common import *  # noqa: F401,F403
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 UPDATE_REPO = "mrkolobokonline-dev/klodik"           # отсюда (Releases) Клодики друзей берут новые версии
 
 
