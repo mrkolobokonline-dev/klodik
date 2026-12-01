@@ -207,6 +207,7 @@ def selftest():
              "games": {"dota2": 3600}}
     p.start_close_day()
     assert p.day["date"] == pet_smart.today() and p.closing          # T1: новый день — сразу, до долгих вызовов модели
+    assert p.morning_due                                                 # всю ночь без перезапуска — утро всё равно будет
     p.day_note("cmd", "открой стим")
     for _ in range(200):
         time.sleep(0.01)
@@ -242,6 +243,32 @@ def selftest():
     for i in range(30):
         many.add("fact", f"факт номер {i} про разные вещи {'x' * i}", "тест")
     assert len(many.take(pet_learn.MORNING_MAX)) == 3
+    # T6b: память по теме, замена устаревшего, ответ только целой фразой, битый файл, окно закрыто крестиком
+    kw = pet_learn.keywords
+    assert kw("доту") == kw("дота") == kw("доте") and kw("котик") == kw("котиков") and not kw("люблю меня очень")
+    facts = [{"fact": "любит доту"}] + [{"fact": f"факт {i} про погоду"} for i in range(499)]
+    assert pet_learn.recall(facts, "поиграем в доту?")[0]["fact"] == "любит доту"
+    p.memory = [{"fact": "любит доту", "t": 0}]
+    assert p.propose("fact", "бросил доту, играет в PoE", "тест")
+    r = p.learner.pending[-1]
+    assert r["kind"] == "replace" and r["extra"] == {"old": "любит доту"} and "Раньше" in p.learn_describe(r), r
+    p.learn_reply(r["id"], "yes")
+    assert [f["fact"] for f in p.memory] == ["бросил доту, играет в PoE"], p.memory
+    p.send("что ты знаешь про доту")
+    assert "бросил доту" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert p.propose("fact", "любит кофе", "тест")
+    p.learn_ask_voice()
+    assert not p.learn_answer("да открой стим") and p.learner.pending   # это команда, а не «да»
+    p.learn_window()
+    p.learn_win.destroy()
+    p.send("да")                                                         # окно закрыто — ответ голосом не падает
+    assert p.memory[-1]["fact"] == "любит кофе" and p.learn_win is None, p.memory
+    bad = os.path.join(tmp_dir, "lp_bad.json")
+    for junk in ([1, 2], {"pending": [None, {"kind": "fact"}, {"id": "x", "kind": "fact", "text": "t", "d": "вчера"}],
+                          "rejected": [3, {"kind": "fact"}]}):
+        pet_tasks.write_json(bad, junk)
+        b = pet_learn.Learner(bad)
+        assert not b.pending and not b.rejected and b.expire() == 0
     # R2: сон приходит через очередь, душу пишет главный поток
     n_dreams = len(p.soul["dreams"])
     p.answers.put(("dream", {"d": pet_smart.today(), "t": "летал на печеньке"}))

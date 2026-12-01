@@ -4,7 +4,8 @@
   утро / «что ты понял» ──▶ окно с кнопками + голос «Клодик, да/нет/потом» по одному пункту
   «да» ──▶ память (факт) или выученные фразы (команда)   «нет» ──▶ rejected (больше не предлагать)   «потом» ──▶ ждёт ≤7 дней
 
-Learner — без Tk: только данные и правила, проверяется отдельно. Файл пишет только главный поток (через PetLearn)."""
+Learner — без Tk: только данные и правила, проверяется отдельно. Файл пишет только главный поток (через PetLearn).
+Память о владельце уходит только в локальную модель, в облако — никогда (решение D5)."""
 import datetime as dt
 import uuid
 
@@ -12,10 +13,50 @@ from .common import *  # noqa: F401,F403
 from .pet_tasks import read_json, write_json
 
 PROPOSALS = os.path.join(DATA_DIR, "learn_proposals.json")
-KINDS = ("fact", "phrase")                      # fact: факт о владельце; phrase: «как я понял непонятую фразу»
+KINDS = ("fact", "phrase", "replace")           # fact: новый факт; phrase: «как я понял непонятую фразу»; replace: факт устарел
 TTL_DAYS = 7                                    # «потом» или без ответа — столько ждёт, потом пропадает
 MORNING_MAX = 3                                 # утром показываю не больше — остальное по «что ты понял»
-LATER = re.compile(r"^(?:потом|позже|не сейчас|пропусти)\b")
+MEMORY_MAX = 1000
+# ответ — только вся фраза целиком: «да открой стим» — это команда, а не «да» на догадку
+ANSWER_YES = re.compile(r"^(?:да|ага|угу|точно|давай|конечно|верно)\W*$")
+ANSWER_NO = re.compile(r"^(?:нет|не надо|неверно|не так)\W*$")
+ANSWER_LATER = re.compile(r"^(?:потом|позже|не сейчас|пропусти)\W*$")
+# служебные слова не делают факты «про одно и то же» («любит Dota» и «любит пиццу» — про разное)
+STOP = set("это этот эта эти есть быть было была были будет очень люблю любит любить нравится хочет может нужно какой какая "
+           "который которая когда потому всегда иногда тоже также просто сейчас свой своя свои своих своей меня тебя "
+           "него неё ними чтобы если только ещё уже".split())
+# признак перемены — новый факт заменяет старый, а не дополняет его
+CHANGE = re.compile(r"(?:^|\s)(?:бросил\w*|больше не|теперь|перестал\w*|переехал\w*|сменил\w*|уже не|раньше)(?:\s|$|[.,!])")
+
+
+def keywords(text):
+    """Ключевые слова: от 4 букв, без служебных, грубая основа («доту» = «дота», «котик» = «котиков»).
+    shortcut: латиница и кириллица не совпадают («Dota» ≠ «дота») — добавить транслит, если будут промахи."""
+    return {w[:4] if len(w) >= 5 else w[:3] for w in re.findall(r"[a-zа-яё0-9]{4,}", (text or "").lower()) if w not in STOP}
+
+
+def recall(facts, text, k=8, recent=5):
+    """Факты по теме фразы (до k, больше общих слов — выше) + несколько последних. Только для локальной модели (D5)."""
+    kw = keywords(text)
+    scored = [(len(kw & keywords(f["fact"])), i, f) for i, f in enumerate(facts)] if kw else []
+    hit = [f for n, _, f in sorted(scored, key=lambda x: (-x[0], -x[1])) if n][:k]
+    return hit + [f for f in facts[-recent:] if f not in hit]
+
+
+def outdated(memory, fact):
+    """Старый факт, который новый заменяет («бросил Dota» после «любит Dota 2»), или None."""
+    if not CHANGE.search(fact.lower()):
+        return None
+    kw = keywords(fact)
+    return next((m["fact"] for m in reversed(memory) if kw & keywords(m["fact"])), None)
+
+
+def valid_date(d):
+    try:
+        dt.date.fromisoformat(d)
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 class Learner:
@@ -25,22 +66,22 @@ class Learner:
         s.path = path
         s.today = today or (lambda: dt.date.today().isoformat())
         d = read_json(path, {})
-        s.pending, s.rejected = d.get("pending", []), d.get("rejected", [])
+        d = d if isinstance(d, dict) else {}             # битый файл (список, мусор) — начинаю чисто
+        s.pending = [p for p in d.get("pending", []) if isinstance(p, dict) and p.get("kind") in KINDS
+                     and p.get("id") and isinstance(p.get("text"), str) and valid_date(p.get("d"))]
+        s.rejected = [r for r in d.get("rejected", []) if isinstance(r, dict) and isinstance(r.get("text"), str)]
 
     def save(s):
         write_json(s.path, {"pending": s.pending, "rejected": s.rejected[-300:]})
-
-    def _same(s, a, b):
-        return match(a, b) >= 0.85
 
     def add(s, kind, text, source, extra=None):
         """Новое предложение. False — уже предлагал, уже отказали или мусор."""
         text = (text or "").strip(" .,!«»\"")
         if kind not in KINDS or len(text) < 3 or len(text) > 160:
             return False
-        if any(p["kind"] == kind and s._same(p["text"], text) for p in s.pending):
+        if any(p["kind"] == kind and match(p["text"], text) >= 0.85 for p in s.pending):
             return False
-        if any(r["kind"] == kind and match(r["text"], text) >= 0.8 for r in s.rejected):
+        if any(r.get("kind") == kind and match(r["text"], text) >= 0.8 for r in s.rejected):
             return False
         s.pending.append({"id": uuid.uuid4().hex[:8], "kind": kind, "text": text, "source": source[:120],
                           "extra": extra, "d": s.today()})
@@ -71,15 +112,18 @@ class Learner:
 class PetLearn:
     def learn_load(s):
         s.learner = Learner(PROPOSALS)
-        try:
-            if s.learner.expire():
-                s.learner.save()
-        except ValueError:                                   # битая дата в файле — начинаю чисто
-            s.learner.pending = []
+        if s.learner.expire():
+            s.learner.save()
         s.learn_current, s.learn_win = None, None
+
+    def topic_facts(s, text):
+        """Факты для локальной модели: по теме фразы + последние (L3)."""
+        return [f["fact"] for f in recall(s.memory, text)]
 
     # --- приём предложений (только главный поток) ---
     def propose(s, kind, text, source, extra=None):
+        if kind == "fact" and (old := outdated(s.memory, text)):   # L5: устаревшее предлагаю заменить, а не копить
+            kind, extra = "replace", {"old": old}
         if s.learner.add(kind, text, source, extra):
             s.learner.save()
             return True
@@ -91,8 +135,11 @@ class PetLearn:
 
     # --- ответы ---
     def apply(s, p):
-        """«Да»: факт — в память, фраза — в выученные команды."""
-        if p["kind"] == "fact":
+        """«Да»: факт — в память (устаревший — заменить), фраза — в выученные команды."""
+        if p["kind"] == "replace":
+            s.memory = [m for m in s.memory if m["fact"] != p["extra"]["old"]]
+            s.remember(p["text"], quiet=True)
+        elif p["kind"] == "fact":
             s.remember(p["text"], quiet=True)
         elif p["kind"] == "phrase" and p.get("extra"):
             s.learn(p["extra"]["heard"], p["extra"]["cmd"])
@@ -106,12 +153,20 @@ class PetLearn:
         s.learner.save()
         if s.learn_current and s.learn_current["id"] == pid:
             s.learn_current = None
-        if s.learn_win and verdict in ("yes", "no"):
+        if verdict in ("yes", "no") and s.learn_win_alive():
             s.learn_window_refresh()
+
+    def learn_win_alive(s):
+        """Окно могли закрыть крестиком — тогда о нём забываем."""
+        if s.learn_win and not s.learn_win.winfo_exists():
+            s.learn_win = None
+        return s.learn_win is not None
 
     def learn_describe(s, p):
         if p["kind"] == "phrase":
             return f"«{p['extra']['heard']}» — это команда «{p['extra']['cmd']}»"
+        if p["kind"] == "replace":
+            return f"Раньше: «{p['extra']['old']}». Теперь: «{p['text']}»"
         return p["text"]
 
     def learn_ask_voice(s):
@@ -124,14 +179,14 @@ class PetLearn:
         s.say(f"Я понял: {s.learn_describe(items[0])}. Да, нет или потом?", 12, speak=True)
 
     def learn_answer(s, text):
-        """«Да / нет / потом» в течение минуты после вопроса → True, если это был ответ."""
+        """«Да / нет / потом» целой фразой в течение минуты после вопроса → True, если это был ответ."""
         cur = s.learn_current
         if not cur or s.clock > cur["until"]:
             s.learn_current = None
             return False
-        from .pet_pc import NO, YES
         t = text.lower().strip()
-        verdict = "yes" if YES.match(t) else "no" if NO.match(t) else "later" if LATER.match(t) else None
+        verdict = ("yes" if ANSWER_YES.match(t) else "no" if ANSWER_NO.match(t)
+                   else "later" if ANSWER_LATER.match(t) else None)
         if not verdict:
             return False
         s.learn_reply(cur["id"], verdict)
@@ -145,7 +200,7 @@ class PetLearn:
         items = s.learner.take(limit)
         if not items:
             return s.say("Новых догадок нет — пока всё понятно.", 3, speak=True)
-        if s.learn_win and s.learn_win.winfo_exists():
+        if s.learn_win_alive():
             s.learn_win.destroy()
         w = s.learn_win = tk.Toplevel(s.root)
         w.title("Что я понял")
@@ -191,6 +246,12 @@ class PetLearn:
     def learn_command(s, seg):
         if re.search(r"что ты понял|что ты выучил|твои догадки", seg):
             return lambda: s.learn_window()
+        if m := re.match(r"^что ты (?:знаешь|помнишь) (?:про|о|об) (?!меня|мне|себе|тебе)(.+)", seg):   # L3 голосом: поиск по теме
+            def tell(q=m[1]):
+                hits = [f["fact"] for f in recall(s.memory, q, recent=0)]
+                s.say(("Про это я помню:\n" + "\n".join("• " + f for f in hits[:6])) if hits
+                      else f"Про «{q}» я ничего не знаю.", 10, speak=True)
+            return tell
         return None
 
 

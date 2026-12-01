@@ -11,6 +11,7 @@ from .sprites import *  # noqa: F401,F403
 from .decline import decline, guess_lang
 from .policy import LEVELS, PKG_DATA, recycle
 from .pet_tasks import read_json, write_json
+from .pet_learn import MEMORY_MAX
 from . import device
 
 ONBOARD = os.path.join(DATA_DIR, "onboarding.json")
@@ -392,7 +393,7 @@ class PetOnboard:
             s.memory.append({"fact": f["fact"], "t": time.time(), "private": bool(f.get("private"))})
             n += 1
         from .pet_smart import MEMORY
-        write_json(MEMORY, s.memory[-500:])
+        write_json(MEMORY, s.memory[-MEMORY_MAX:])
         return n
 
     def memory_import_window(s, facts=None):
