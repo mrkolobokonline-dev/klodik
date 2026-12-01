@@ -89,7 +89,8 @@ class PetPC:
     # --- переспрос «точно?» для опасного ---
     def ask_confirm(s, question, fn):
         s.confirm = (question, fn, s.clock + 20)
-        s.say(question + " Скажи «да» или «нет».", 20, speak=True)
+        s.say(question + " Скажи или нажми.", 20, speak=True)
+        s.bubble.actions(lambda: s.answer_confirm("да"), lambda: s.answer_confirm("нет"), labels=("Да", "Нет"))
 
     def answer_confirm(s, text):
         """Ответ на «точно?» → True, если это был ответ."""

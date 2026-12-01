@@ -289,7 +289,7 @@ def selftest():
     assert ("start", "shell:AppsFolder\\X!y") in rec.calls and ("keys", 0xAF, 5) in rec.calls, rec.calls
     rec.calls.clear()
     p.send("выключи комп через 10 минут")
-    assert "Скажи «да»" in p.bubble.full and not rec.calls
+    assert "Скажи или нажми" in p.bubble.full and p.bubble.labels == ("Да", "Нет") and not rec.calls
     p.send("да")
     assert rec.calls == [("shutdown", 600, False)], rec.calls
     p.send("отмени выключение")
@@ -862,6 +862,11 @@ def selftest():
     b.opened -= 1
     b.follow(500, 500, 0, 1000)
     assert b.l.cget("text") == b.full
+    hits, h0 = [], b.size[1]                                # клавиши в облачке: ряд добавляет высоту, вторая — secondary
+    b.actions(lambda: hits.append("да"), lambda: hits.append("нет"), labels=("Да", "Нет"))
+    assert b.size[1] == h0 + 40 and b.c.find_withtag("bk0") and b.c.find_withtag("bk1")
+    b.activate(secondary=True)
+    assert hits == ["нет"]
     b.w.destroy()
     hat0, lvl0, per0 = p.hat, p.soul["level"], p.persona    # гардероб: награды за уровни и костюм под характер
     p.soul["level"] = 1

@@ -73,7 +73,7 @@ class Bubble:
         s.l.bind("<Button-1>", lambda _: s.activate())
         s.l.bind("<Button-3>", lambda _: s.activate(secondary=True))
         s.until, s.size, s.pos, s.opened = 0, (0, 0), None, 0
-        s.full, s.thought = "", False
+        s.full, s.thought, s.base, s.labels = "", False, (110, 40), ()
         s.hover = None
         s.primary = s.secondary = None
         s.l.bind("<Enter>", lambda _: setattr(s, "hover", time.monotonic()))
@@ -85,7 +85,6 @@ class Bubble:
     def show(s, text, secs, image=None, animate=True, thought=False):
         """Облачко на экранчике. animate — выскакивает и печатает текст по буквам; thought — облачко мыслей
         (хвостик кружочками)."""
-        from . import device
         s.primary = s.secondary = None
         s.l.config(cursor="")
         if s.until and s.full == text and s.l.image is image:
@@ -97,24 +96,52 @@ class Bubble:
         s.full, s.thought = text, thought
         s.until, s.opened = now + secs + (len(text) / s.TYPE_CPS if animate else 0), now if animate else 0
         s.w.update_idletasks()
-        bw, bh = max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23 + (10 if thought else 0)
+        s.base, s.labels = (max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23 + (10 if thought else 0)), ()
+        s.frame()
+        if animate:
+            s.l.config(text="")                             # размер посчитан по полному тексту — теперь печатаем
+
+    def frame(s):
+        """Корпус облачка по размеру текста; если есть клавиши — ряд клавиш под текстом."""
+        from . import device
+        import tkinter.font as tkfont
+        f = tkfont.Font(family=device.UI, size=10)
+        widths = [f.measure(t) + 26 for t in s.labels]
+        bw, bh = s.base
+        if s.labels:
+            bw, bh = max(bw, 28 + sum(widths) + 8 * (len(widths) - 1)), bh + 40
         s.size, s.pos = (bw, bh), None
         s.c.config(width=bw, height=bh)
         s.c.delete("all")
-        foot = 16 if thought else 6                         # снизу место под хвостик
+        foot = 16 if s.thought else 6                       # снизу место под хвостик
         device.rrect(s.c, 1, 3, bw - 1, bh - foot, 13, fill=device.BEZEL, outline="")
         device.rrect(s.c, 7, 6, bw - 7, bh - foot - 5, 9, fill=device.LCD, outline="")
-        if thought:                                         # мысли: два кружочка вместо уголка
+        if s.thought:                                       # мысли: два кружочка вместо уголка
             s.tail = [s.c.create_oval(0, 0, 0, 0, fill=device.LCD, outline=device.BEZEL, width=2) for _ in range(2)]
         else:
             s.tail = s.c.create_polygon(0, 0, 0, 0, 0, 0, fill=device.BEZEL, outline="")
         s.c.create_window(10, 8, window=s.l, anchor="nw")
-        if animate:
-            s.l.config(text="")                             # размер посчитан по полному тексту — теперь печатаем
+        x, y = 14, bh - foot - 41
+        for i, (label, w) in enumerate(zip(s.labels, widths)):   # первая — главная (кобальт), вторая — графит
+            cap, slab, fg = (device.COBALT, device.COBALT_SLAB, "white") if i == 0 else ("#3a3936", "#242321", device.CAP)
+            device.rrect(s.c, x, y + 4, x + w, y + 30, 8, fill=slab, outline="")
+            tag = f"bk{i}"
+            device.rrect(s.c, x, y, x + w, y + 26, 8, fill=cap, outline="", tags=tag)
+            s.c.create_text(x + w / 2, y + 13, text=label, fill=fg, font=(device.UI, 10), tags=tag)
+            s.c.tag_bind(tag, "<ButtonPress-1>", lambda _, t=tag: s.c.move(t, 0, 3))
+            s.c.tag_bind(tag, "<ButtonRelease-1>", lambda _, t=tag, i=i: (s.c.move(t, 0, -3),
+                                                                        s.w.after(60, s.activate, i == 1)))
+            s.c.tag_bind(tag, "<Enter>", lambda _: setattr(s, "hover", time.monotonic()))
+            s.c.tag_bind(tag, "<Leave>", lambda _: s.resume())
+            x += w + 8
 
-    def actions(s, primary, secondary=None):
+    def actions(s, primary, secondary=None, labels=()):
+        """Клик по облачку — primary, ПКМ — secondary. labels — подписи клавиш в облачке (главная первой)."""
         s.primary, s.secondary = primary, secondary
         s.l.config(cursor="hand2")
+        if labels:
+            s.labels = labels
+            s.frame()
 
     def activate(s, secondary=False):
         action = s.secondary if secondary else s.primary

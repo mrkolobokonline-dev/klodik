@@ -95,9 +95,9 @@ class PetActions:
             s.state, s.timer = "idle", 2
             s.x, s.y, s.vy = float(s.R - W - 60), float(s.T + 40), 0.0
             word = "окно" if n % 10 == 1 and n % 100 != 11 else "окна" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "окон"
-            s.say(f"Чисто! Закрыл {n} {word}" if closed else f"Свернул {n} {word}\nНажми, чтобы вернуть окна", 8)
+            s.say(f"Чисто! Закрыл {n} {word}" if closed else f"Свернул {n} {word}", 8)
             if not closed and n:
-                s.bubble.actions(restore_windows)
+                s.bubble.actions(restore_windows, labels=("Вернуть окна",))
             s.emote("pride", "medium")
 
     # --- действия ---
@@ -237,8 +237,8 @@ class PetActions:
                 msg = "Звук выключен" if level[1] else f"Громкость {level[0]}%"
         s.log(j.get("action", "?"), j.get("target", ""), msg)
         if j.get("stow") and not msg.startswith("Не вышло:"):
-            s.say(msg + "\nНажми, чтобы вернуть окно", 8, j.get("icon"))
-            s.bubble.actions(j["undo"])
+            s.say(msg, 8, j.get("icon"))
+            s.bubble.actions(j["undo"], labels=("Вернуть окно",))
         else:
             s.say(msg, 3, j.get("icon"))
         if j.get("icon") or j["anim"] in ("dig", "launch"):

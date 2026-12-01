@@ -279,13 +279,13 @@ class PetTalk:
         s.state, s.alarm_until = "alarm", s.clock + 10
         s.carry = ("clock", s.alarm_until)
         s.beeps = [s.clock, s.clock + 1.3, s.clock + 2.6]
-        s.say("Время!" + (f"\n{note}" if note else "") + "\nНажми, чтобы добавить минуту", 12)
+        s.say("Время!" + (f"\n{note}" if note else ""), 12)
 
         def snooze():
             s.stop_alarm()
             s.add_timer(60, note)
 
-        s.bubble.actions(snooze)
+        s.bubble.actions(snooze, s.stop_alarm, labels=("Ещё минуту", "Выключить"))
         s.emote("surprise", "strong")
         if s.tts_on:
             s.speaker.say("Время! " + note if note else "Время! Таймер сработал.")
@@ -324,8 +324,8 @@ class PetTalk:
         except (OSError, tk.TclError):
             return s.say("Не смог прочитать последний скриншот.", 4)
         s.carry = ("box", s.clock + 1.2)
-        s.say("Последний скриншот\nЛКМ — открыть · ПКМ — папка", 18, image, speak=False)
-        s.bubble.actions(lambda: s.fx.start(shot.path), lambda: s.fx.start(folder))
+        s.say("Последний скриншот", 18, image, speak=False)
+        s.bubble.actions(lambda: s.fx.start(shot.path), lambda: s.fx.start(folder), labels=("Открыть", "Папка"))
 
     def show_load(s):
         s.say("Замеряю нагрузку…", 2, speak=False)
@@ -343,8 +343,8 @@ class PetTalk:
         s.carry = ("meter", s.clock + 2.0)
         processes_text = "\n".join(f"{name}: {level:.1f}% ЦП" for name, level in processes)
         text = (processes_text + "\n\n" if processes_text else "") + s.stats.summary()
-        s.say(text + "\nНажми, чтобы открыть Диспетчер задач", 12, speak=False)
-        s.bubble.actions(lambda: s.fx.start("taskmgr.exe"))
+        s.say(text, 12, speak=False)
+        s.bubble.actions(lambda: s.fx.start("taskmgr.exe"), labels=("Диспетчер задач",))
 
     def stow_current_window(s):
         windows = {window["hwnd"]: window for window in s.windows()}
