@@ -21,7 +21,7 @@ from .pet_prefs import PetPrefs
 from .looks import hourglass, paint2, particles
 from .pet_scenes import PetScenes
 from .pet_brain import PetBrain
-from .anim import EMO, Emotions, micro
+from .anim import EMO, Emotions, micro, trick
 from .ai import AI, parse_json
 from .pet_soul import PetSoul
 from .pet_desk import PetDesk
@@ -623,6 +623,13 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         pose = s.pose if s.pose and st not in ("sleep", "job", "dozer_out", "drag") else None
         if not pose and st in ("idle", "walk") and not air and not blink:
             sp.update({k: v for k, v in micro(t, anim).items() if not (k == "legs" and st == "walk")})
+        if not pose and st == "idle" and not air and not carry and not s.thinking and not s.inp and not s.sad:
+            tr = trick(t, anim)                            # мелочи без дела: потянулся, сел, почитал…
+            if tr.pop("book", None):
+                carry = ("book", t + 1)
+            sp.update(tr)
+            if blink:
+                sp["eyes"] = "closed"
         part = None
         if pose:                                           # клип эмоции поверх базовой позы
             part = pose.get("particles")

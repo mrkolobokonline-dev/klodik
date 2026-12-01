@@ -855,6 +855,9 @@ def selftest():
     p.landed_t, p.key = p.clock, None                       # только что приземлился: пыль из-под лапок
     p.draw()
     assert any(p.c.itemcget(i, "fill") == "#d8cfc4" for i in p.c.find_all())
+    from .anim import trick                                 # мелочи без дела: по кругу раз в 40 с, «минимум» — без них
+    assert trick(0.5, "max")["arms"] == "up" and trick(41, "max")["squash"] == 2 and trick(121, "max")["book"]
+    assert trick(20, "max") == {} and trick(0.5, "min") == {} and trick(81, "moderate")["squash"] == 2
     p.thinking, p.think_t = True, None
     run(0.2)
     p.think_t = p.clock - 61

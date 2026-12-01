@@ -112,6 +112,30 @@ class Emotions:
         return pose
 
 
+TRICKS = (("stretch", 1.6), ("sit", 4.0), ("scratch", 1.8), ("book", 6.0), ("look", 2.4))
+
+
+def trick(t, mode):
+    """Мелочи без дела: раз в 40 с (в «умеренно» — раз в 80) одна сценка по кругу —
+    потянуться, присесть, почесать ушко, почитать книжку, оглядеться."""
+    if mode == "min":
+        return {}
+    n, u = divmod(t, 40 if mode == "max" else 80)
+    name, dur = TRICKS[int(n) % len(TRICKS)]
+    if u > dur:
+        return {}
+    k = u / dur
+    if name == "stretch":
+        return {"arms": "up", "stretch": 1, "eyes": "closed", "mouth": "yawn" if 0.3 < k < 0.8 else -1}
+    if name == "sit":                                     # сел: тело ниже, ножки короче
+        return {"squash": 2, "legs": -1}
+    if name == "scratch":
+        return {"arms": "head", "hat_dx": sw(t, 6), "eyes": "happy"}
+    if name == "book":                                    # книжку рисует Pet.draw (как carry)
+        return {"book": 1, "eyes": "down"}
+    return {"sh": sw(t, 1.2), "eyes": "side"}
+
+
 def micro(t, mode):
     """Микроанимации в простое: дыхание, переступание, поправить шапку (моргание и взгляд — в Pet.draw)."""
     if mode == "min":
