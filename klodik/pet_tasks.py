@@ -7,6 +7,7 @@ from .brain import *  # noqa: F401,F403
 from .voice import *  # noqa: F401,F403
 from .sprites import *  # noqa: F401,F403
 from .tasks import calc, fmt_when, parse_when
+from . import triggers as TG
 
 REMINDERS = os.path.join(DATA_DIR, "reminders.json")
 NOTES = os.path.join(DATA_DIR, "notes.json")
@@ -38,6 +39,8 @@ class PetTasks:
     def tasks_load(s):
         s.reminders = sorted(read_json(REMINDERS, []), key=lambda r: r["t"])
         s.notes = read_json(NOTES, [])
+        s.triggers = read_json(TG.TRIGGERS, [])
+        s.trig_state = {"game": False, "idle": 0.0}
         s.notes_win = None
         missed = [r for r in s.reminders if r["t"] < s.now() - 60]       # пока комп был выключен
         if missed:
@@ -61,10 +64,40 @@ class PetTasks:
             s.carry = ("clock", s.clock + 2.0)
 
     def timer_left(s):
-        if not s.reminders:
+        if not s.reminders and not s.triggers:
             return s.say("Напоминаний нет", 2)
         now = s.now()
-        s.say("\n".join(f"⏰ {fmt_when(r['t'], now)}" + (f" — {r['text']}" if r["text"] else "") for r in s.reminders[:8]), 8)
+        s.say("\n".join([f"⏰ {fmt_when(r['t'], now)}" + (f" — {r['text']}" if r["text"] else "") for r in s.reminders[:8]]
+                        + [f"🔔 {TG.describe(x)} — {x['text']}" for x in s.triggers[:8]]), 8)
+
+    # --- напоминания по событиям: «когда открою Photoshop, напомни…» ---
+    def trigger_add(s, trig):
+        s.triggers = (s.triggers + [trig])[-30:]
+        write_json(TG.TRIGGERS, s.triggers)
+        s.say(f"Напомню {TG.describe(trig)}: {trig['text']}!", 4, speak=True)
+
+    def check_triggers(s, idle):
+        """Раз в 10 с: что сейчас происходит → сработавшие напоминания по событиям."""
+        if not s.triggers:
+            s.trig_state = {"game": bool(s.cur_game), "idle": idle}
+            return
+        from .pet_desk import power_status
+        h = u32.GetForegroundWindow()
+        pid = wt.DWORD()
+        u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        n = u32.GetWindowTextLengthW(h)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u32.GetWindowTextW(h, buf, n + 1)
+        on_ac, pct, _ = power_status()
+        st = {"proc": proc_name(pid.value), "title": buf.value, "on_ac": on_ac, "battery": pct,
+              "game_ended": s.trig_state["game"] and not s.cur_game,
+              "came_back": s.trig_state["idle"] > 300 and idle < 10}
+        s.trig_state = {"game": bool(s.cur_game), "idle": idle}
+        due = [x for x in s.triggers if TG.fired(x, st)]
+        if due:
+            s.triggers = [x for x in s.triggers if x not in due]
+            write_json(TG.TRIGGERS, s.triggers)
+            s.ring("; ".join(x["text"] for x in due))
 
     def cancel_timers(s, what=""):
         """«отмени напоминание про маму» — одно, «отмени напоминания/таймеры» — все."""
@@ -74,6 +107,12 @@ class PetTasks:
                    all(any(match(q, w) >= 0.7 for w in r["text"].lower().split()) for q in what.split())]
         else:
             hit = list(s.reminders)
+        thit = [x for x in s.triggers if not what or what in x["text"].lower() or what in TG.describe(x) or
+                all(any(match(q, w) >= 0.7 for w in (x["text"] + " " + str(x["what"])).lower().split())
+                    for q in what.split())]
+        s.triggers = [x for x in s.triggers if x not in thit]
+        write_json(TG.TRIGGERS, s.triggers)
+        hit += thit
         s.reminders = [r for r in s.reminders if r not in hit]
         write_json(REMINDERS, s.reminders)
         if s.state == "alarm":
@@ -189,6 +228,8 @@ class PetTasks:
             return lambda w=m[1]: s.cancel_timers(w)
         if re.search(r"сколько осталось|какие (?:у меня )?(?:напоминани|таймер)|что (?:у меня )?запланировано", seg):
             return s.timer_left
+        if trig := TG.parse(seg):                        # «когда открою …, напомни …» — по событию, не по времени
+            return lambda: s.trigger_add(trig)
         if re.search(r"засеки|таймер|напомни|будильник|разбуди|^через", seg):
             ts, note = parse_when(seg, s.now())
             if ts:

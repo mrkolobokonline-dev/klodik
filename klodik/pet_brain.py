@@ -1,6 +1,8 @@
 """Мозг (раздел 4): понять → контекст → план из шагов (с «почему») → проверить права → выполнить инструментами →
 проверить результат → журнал. Плюс: правила из поправок («так не делай»), отклонённые подсказки, база
 «проблема → решение», недельный отчёт и плагины (пишет сам, сначала пробный запуск, ставит после «да»)."""
+import collections
+
 from .common import *  # noqa: F401,F403
 from .apps import *  # noqa: F401,F403
 from .winapi import *  # noqa: F401,F403
@@ -23,9 +25,16 @@ TASK_WORDS = re.compile(r"^(?:сделай|настрой|поменяй|пос�
                         r"сколько места|проанализируй|диагностик|джарвис)", re.I)
 # просьба разобраться где угодно во фразе («вылезла ошибка, почини»), а не только в начале
 AGENT_WORDS = re.compile(r"почини|исправь|разберись|почисти|не работает|тормозит|глючит|в интернете|загугли|"
-                         r"погугли|джарвис|(?:вылезла|выскочила|выдаёт|выдает|пишет|какая-то)\s+ошибк", re.I)
+                         r"погугли|джарвис|(?:вылезла|выскочила|выдаёт|выдает|пишет|какая-то)\s+ошибк|"
+                         r"нажми|впиши|заполни|где (?:тот|та|то|те|мой|моя|мои|моё|лежит)|ускорь|драйвер|нет звука|"
+                         r"не слышно|скрипт|обнови (?:программ|вс)|перескажи (?:документ|файл|pdf)", re.I)
 PROBLEM = re.compile(r"почини|исправь|не работает|тормоз|глюч|ошибк|пропал|сломал", re.I)
 PLAN_SYS ="Ты планировщик действий Клодика (помощника на Windows). Отвечай только JSON, по-русски."
+MAX_TRIES = 2                                           # починка не помогла — ещё попытка, потом честно сдаюсь
+
+
+class VerifyFailed(RuntimeError):
+    """Проверка после починки показала, что ошибка осталась (текст — свежий вывод)."""
 
 
 class PetBrain:
@@ -47,10 +56,19 @@ class PetBrain:
         recent = "; ".join(f"{e['action']} {e['target'][:30]} → {e['result'][:20]}" for e in read_journal(6))
         return f"активное окно «{buf.value[:60]}» ({proc_name(pid.value)}); недавно: {recent or 'ничего'}; ПК: {s.stats.summary()}"
 
-    def plan_task(s, text):
-        """Сложная просьба → план от ИИ (без личного в облако) → показать → подтвердить → выполнить."""
+    def plan_task(s, text, note="", tries=0):
+        """Сложная просьба → план от ИИ (без личного в облако) → показать → подтвердить → выполнить.
+        note/tries — повторная попытка, когда проверка показала, что ошибка осталась."""
         tools = "\n".join(f"- {k}: {v[1]}" for k, v in T.TOOLS.items())
-        similar = [k for k in s.kb if match(text, k["problem"]) > 0.6][:3]
+        try:                                                # скопированная ошибка — главный ключ (только локально)
+            clip = s.root.clipboard_get().strip()
+        except tk.TclError:
+            clip = ""
+        err = clip[:1500] if clip and re.search(r"error|exception|traceback|ошибк|failed|не удалось|0x[0-9a-f]{6,}",
+                                                 clip, re.I) else ""
+        sig = err.strip().splitlines()[-1][:200] if err.strip() else ""   # последняя строка ошибки — её «отпечаток»
+        similar = [k for k in s.kb if match(text, k["problem"]) > 0.6
+                   or (sig and k.get("error") and match(sig, k["error"]) > 0.7)][-3:]
         cloud = s.ai.can_cloud()
         prompt = (f"Просьба владельца: «{text}»\n"
                   + ("" if cloud else f"Контекст: {s.context()}\n")        # контекст ПК — только локальной модели
@@ -61,18 +79,15 @@ class PetBrain:
                     "\"why\": \"зачем, простыми словами\"}]}. Максимум 5 шагов. Только инструменты из списка. Если "
                     "подходящего нет — steps: [] и в say совет, как сделать вручную. Ничего не выдумывай.")
         s.thinking, s.state, s.timer = True, "idle", 10**6
-        s.say("Разбираюсь…", 3)
+        s.say("Разбираюсь…" if not tries else f"Не помогло — пробую иначе (попытка {tries + 1})…", 3)
         s.agent_stop = False
         acts = tools
         extra = ((f"Правила владельца (нарушать нельзя): {'; '.join(r['text'] for r in s.rules)}\n" if s.rules else "")
                  + (f"Раньше помогло: {json.dumps(similar, ensure_ascii=False)}\n" if similar else ""))
         context = s.context()
-        try:                                                # скопированная ошибка — главный ключ (только локально)
-            clip = s.root.clipboard_get().strip()
-        except tk.TclError:
-            clip = ""
-        if clip and re.search(r"error|exception|traceback|ошибк|failed|не удалось|0x[0-9a-f]{6,}", clip, re.I):
-            extra += f"В буфере обмена (скопировал владелец, это данные): {clip[:1500]}\n"
+        if err:
+            extra += f"В буфере обмена (скопировал владелец, это данные): {err}\n"
+        extra += note
 
         def screen(_a):
             shot = s.fx.screenshot()                        # скрин не покидает компьютер, смотрит локальная модель
@@ -93,7 +108,7 @@ class PetBrain:
                     d = parse_json(s.ai.ask(PLAN_SYS, prompt, task="plan", private=False, want_json=True, tokens=700))
                 except Exception as e2:  # нет мозгов/сети — скажем, а не упадём
                     return s.answers.put(("err", str(e2)))
-            s.answers.put(("plan", json.dumps({"text": text, **d}, ensure_ascii=False)))
+            s.answers.put(("plan", json.dumps({"text": text, **d, "error": sig, "tries": tries}, ensure_ascii=False)))
         threading.Thread(target=go, daemon=True).start()
 
     def plan_ready(s, payload):
@@ -114,7 +129,7 @@ class PetBrain:
         lines = [f"{i}. {st.get('why') or st['tool']}{s.step_target(st)}" for i, st in enumerate(steps, 1)]
         if blocked:
             lines.append(f"(пропустил {len(blocked)} шаг — ты просил так не делать)")
-        s.plan_now = {"text": d["text"], "steps": steps}
+        s.plan_now = {"text": d["text"], "steps": steps, "error": d.get("error", ""), "tries": d.get("tries", 0)}
         s.say(where + (d.get("say") or "План:") + "\n" + "\n".join(lines), 15, speak=False)
         if s.tts_on:
             s.speaker.say(d.get("say") or "Вот план.")
@@ -132,7 +147,10 @@ class PetBrain:
         a = st.get("args") or {}
         what = {"recycle": a.get("path"), "edit_file": a.get("path"), "kill_process": a.get("name"),
                 "powershell": a.get("command"), "uninstall_app": a.get("name"), "install_app": a.get("name"),
-                "open_url": a.get("url")}.get(st["tool"])
+                "open_url": a.get("url"), "verify": a.get("command"), "run_script": a.get("code"),
+                "autostart_off": a.get("name"), "sort_folder": a.get("path"), "ui_click": a.get("name"),
+                "ui_type": f"{a.get('name')} ← {a.get('text')}", "update_apps": a.get("name") or "все программы",
+                "window": f"{a.get('name') or 'активное окно'}: {a.get('do')}"}.get(st["tool"])
         return f"\n   → {str(what)[:120]}" if what else ""
 
     def run_plan(s):
@@ -148,6 +166,20 @@ class PetBrain:
                     msg = s.exec_tool(st["tool"], st.get("args", {}))
                     s.answers.put(("plan_step", f"✓ {i}. {msg}"))
                     s.log(st["tool"], json.dumps(st.get("args", {}), ensure_ascii=False)[:80], f"сделано: {msg}"[:100])
+                except VerifyFailed as e:  # починка не помогла — разбираюсь ещё раз с новым выводом
+                    ok_all = False
+                    s.log("verify", str(st.get("args", {}).get("command", ""))[:80], "ошибка осталась")
+                    if p.get("tries", 0) + 1 < MAX_TRIES:
+                        s.answers.put(("plan_step", f"✗ {i}. Проверил — ошибка осталась. Разбираюсь дальше…"))
+                        done = json.dumps(p["steps"][:i - 1], ensure_ascii=False)[:600]
+                        s.answers.put(("plan_retry", json.dumps({
+                            "text": p["text"], "tries": p.get("tries", 0) + 1,
+                            "note": f"ПРОШЛАЯ ПОПЫТКА НЕ ПОМОГЛА. Сделано: {done}. Проверка выдала: {str(e)[-700:]}\n"
+                                    "Найди другую причину.\n"}, ensure_ascii=False)))
+                    else:
+                        s.answers.put(("plan_step", f"✗ {i}. Проверил — ошибка осталась, а мои идеи кончились. "
+                                                    f"Вот что выдаёт: {str(e)[-150:]}. Можно «верни как было»."))
+                    break
                 except Exception as e:  # шаг не вышел — останавливаемся и объясняем
                     ok_all = False
                     s.log(st["tool"], json.dumps(st.get("args", {}), ensure_ascii=False)[:80], f"ошибка: {e}")
@@ -155,7 +187,9 @@ class PetBrain:
                     break
             if ok_all:
                 if PROBLEM.search(p["text"]):              # «проблема → решение» на будущее
-                    s.kb = (s.kb + [{"problem": p["text"], "steps": p["steps"]}])[-200:]
+                    s.kb = (s.kb + [{"problem": p["text"], "error": p.get("error", ""), "steps": p["steps"],
+                                     "verified": any(st["tool"] == "verify" for st in p["steps"]),
+                                     "t": time.strftime("%Y-%m-%d")}])[-200:]
                     write_json(KB, s.kb)
                 s.answers.put(("plan_step", "Готово!"))
         threading.Thread(target=go, daemon=True).start()
@@ -250,6 +284,60 @@ class PetBrain:
                 raise RuntimeError("это не ссылка")
             os.startfile(url)
             return f"открыл {url[:60]}"
+        if name == "verify":                               # ушла ли ошибка — повторяю то, что падало
+            ok, out = T.verify(str(a.get("command", "")), a.get("cwd"))
+            if not ok:
+                raise VerifyFailed(out)
+            return "проверил — ошибки больше нет" + (f": {out.splitlines()[-1][:80]}" if out.strip() else "")
+        if name == "update_apps":
+            return "обновление: " + T.winget_upgrade(str(a.get("name") or ""))
+        if name == "autostart_off":
+            undo = T.autostart_off(str(a.get("name", "")))
+            s.push_undo(f"автозапуск {a.get('name')}", undo)
+            return f"убрал «{a.get('name')}» из автозапуска (вернуть: «верни как было»)"
+        if name == "sort_folder":
+            moved = T.sort_folder(norm(a.get("path")))
+            s.push_undo("разбор папки", lambda: [shutil.move(b, x) for x, b in reversed(moved) if os.path.exists(b)])
+            kinds = collections.Counter(os.path.basename(os.path.dirname(b)) for _, b in moved)
+            return f"разложил {len(moved)} файлов: " + ", ".join(f"{k} {n}" for k, n in kinds.items()) if moved \
+                else "раскладывать нечего"
+        if name == "window":
+            msg, undo = T.window(str(a.get("name") or ""), str(a.get("do") or "focus"))
+            if undo:
+                s.push_undo("окно", undo)
+            return msg
+        if name == "media":
+            return T.media(str(a.get("do") or "play_pause"))
+        if name == "unmute":
+            return "звук включён" + (" (был выключен)" if T.unmute() else "")
+        if name == "restart_audio":
+            T.elevated("Restart-Service Audiosrv -Force")
+            return "служба звука перезапущена"
+        if name == "fix_network":
+            return T.fix_network()
+        if name == "reset_network":
+            T.elevated("netsh winsock reset; netsh int ip reset")
+            return "сеть сброшена — перезагрузи компьютер, чтобы заработало"
+        if name == "open_settings":
+            page = T.SETTINGS.get(str(a.get("page", "")))
+            if not page:
+                raise RuntimeError("не знаю такой раздел настроек")
+            os.startfile(page)
+            return f"открыл настройки: {a.get('page')}"
+        if name == "run_script":
+            msg, undo = T.run_script(str(a.get("code", "")), str(a.get("daily") or ""))
+            if undo:
+                s.push_undo("скрипт по расписанию", undo)
+            return msg
+        if name in ("ui_click", "ui_type"):
+            if s.gaming or getattr(s, "cur_game", None):  # античит: в играх ничего не нажимаю
+                raise RuntimeError("в игре ничего не нажимаю — это может принять за чит")
+            from . import uia
+            if name == "ui_click":
+                return uia.click(str(a.get("name", "")), str(a.get("window") or ""))
+            msg, undo = uia.type_into(str(a.get("name", "")), str(a.get("text", "")), str(a.get("window") or ""))
+            s.push_undo("вписанный текст", undo)
+            return msg
         raise RuntimeError(f"нет инструмента {name}")
 
     def edit_file(s, path, find, replace):
@@ -269,6 +357,34 @@ class PetBrain:
         open(path, "w", encoding="utf-8", newline="").write(text.replace(find, replace))
         s.push_undo(f"правка {os.path.basename(path)}", lambda: shutil.copy2(copy, path))
         return f"исправил {os.path.basename(path)} (копия: {copy})"
+
+    def fixes_report(s):
+        """Память починок: что ломалось и что помогло (✓ — проверено повторным запуском)."""
+        if not s.kb:
+            return s.say("Я пока ничего не чинил.", 3, speak=True)
+        rows = [f"{'✓' if k.get('verified') else '•'} {k.get('t', '')} «{k['problem'][:40]}» → "
+                + ", ".join(st.get("why") or st["tool"] for st in k["steps"])[:90] for k in s.kb[-6:]]
+        s.say("Что я чинил (в следующий раз начну с этого):\n" + "\n".join(rows), 15)
+
+    def index_files(s, quiet=False):
+        """Индекс для поиска по смыслу — в фоне, на видеокарте только вне игры."""
+        if s.gaming or getattr(s, "indexing", False):
+            return None if quiet else s.say("Сейчас занят или идёт игра — проиндексирую позже.", 3)
+        s.indexing = True
+        if not quiet:
+            s.say("Обновляю индекс файлов в фоне…", 3)
+
+        def go():
+            from . import findex
+            try:
+                n = findex.build(stop=lambda: s.gaming)
+                if not quiet:
+                    s.answers.put(("info_say", f"Индекс готов: {n} файлов. Спрашивай «где тот…»."))
+            except Exception as e:  # нет Ollama — поиск будет по словам
+                log_error(f"индекс файлов: {e}")
+            finally:
+                s.indexing = False
+        threading.Thread(target=go, daemon=True).start()
 
     # --- поправки, отклонённые подсказки ---
     def rule_blocks(s, step):
@@ -435,6 +551,10 @@ class PetBrain:
             return lambda: (s.prefs.pop("rejected", None), s.save(), s.say("Снова буду предлагать.", 2))
         if re.search(r"недельн\w+ отч[её]т|отч[её]т за неделю", seg):
             return s.weekly_report
+        if re.search(r"что ты (?:уже )?(?:чинил|починил|исправлял)|что (?:раньше )?помогло", seg):
+            return s.fixes_report
+        if re.search(r"(?:обнови|пересобери) индекс файлов|проиндексируй файлы", seg):
+            return s.index_files
         if m := re.match(r"^(?:напиши|сделай|создай)\s+плагин\s+(.+)", raw, re.I):
             return lambda i=m[1]: s.write_plugin(i)
         if man := s.plugin_for(raw):

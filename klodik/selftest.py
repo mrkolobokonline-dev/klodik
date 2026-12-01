@@ -581,6 +581,124 @@ def selftest():
     assert p.decide(T.tool_action("edit_file", {})) == "ask" and p.decide(T.tool_action("recycle", {})) == "ask"
     os.remove(code), os.remove(secret_file)
     assert p.decide(T.tool_action("powershell", {"command": "Remove-Item C:\\x"})) == "ask"
+    # Джарвис: проверка результата после починки, повтор при неудаче, память починок
+    tmpd = os.path.join(os.environ.get("TEMP", HERE), "klodik_jarvis_test")
+    shutil.rmtree(tmpd, ignore_errors=True)
+    os.makedirs(tmpd)
+    open(os.path.join(tmpd, "ok.py"), "w").write("print('fine')\n")
+    open(os.path.join(tmpd, "bad.py"), "w").write("raise ValueError('boom')\n")
+    assert T.verify(f'& "{sys.executable}" ok.py', tmpd)[0] is True
+    ok, out = T.verify(f'& "{sys.executable}" bad.py', tmpd)
+    assert ok is False and "boom" in out, out
+
+    def plan_run(steps, tries=0):
+        while not p.answers.empty():
+            p.answers.get_nowait()
+        p.plan_now = {"text": "почини скрипт", "steps": steps, "error": "ValueError: boom", "tries": tries}
+        p.run_plan()
+        got = []
+        for _ in range(300):
+            try:
+                got.append(p.answers.get(timeout=0.1))
+            except queue.Empty:
+                continue
+            if got[-1][1].startswith(("Готово", "✗")) and (got[-1][1] == "Готово!" or tries or
+                                                          any(k == "plan_retry" for k, _ in got)):
+                break
+        return got
+    kb_before = len(p.kb)
+    got = plan_run([{"tool": "verify", "args": {"command": f'& "{sys.executable}" bad.py', "cwd": tmpd}}])
+    retry = [json.loads(t) for k, t in got if k == "plan_retry"]
+    assert retry and retry[0]["tries"] == 1 and "boom" in retry[0]["note"] and len(p.kb) == kb_before, got
+    got = plan_run([{"tool": "verify", "args": {"command": f'& "{sys.executable}" bad.py', "cwd": tmpd}}], tries=1)
+    assert not any(k == "plan_retry" for k, _ in got) and any("идеи кончились" in t for _, t in got), got
+    got = plan_run([{"tool": "verify", "args": {"command": f'& "{sys.executable}" ok.py', "cwd": tmpd}}])
+    assert ("plan_step", "Готово!") in got and p.kb[-1]["verified"] and p.kb[-1]["error"] == "ValueError: boom", got
+    p.fixes_report()
+    assert "✓" in p.bubble.full and "почини скрипт" in p.bubble.full
+    # разложить папку и вернуть как было
+    for f in ("a.jpg", "b.pdf", "c.zip", "d.unknown"):
+        open(os.path.join(tmpd, f), "w").write("x")
+    assert "разложил 3" in p.exec_tool("sort_folder", {"path": tmpd})
+    assert os.path.exists(os.path.join(tmpd, "Фото", "a.jpg")) and os.path.exists(os.path.join(tmpd, "d.unknown"))
+    p.undo()
+    assert os.path.exists(os.path.join(tmpd, "a.jpg")) and os.path.exists(os.path.join(tmpd, "b.pdf"))
+    # автозапуск: убрать и вернуть (свой пробный пункт)
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, T.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, "KlodikSelftestDummy", 0, winreg.REG_SZ, "notepad.exe")
+    try:
+        p.exec_tool("autostart_off", {"name": "KlodikSelftestDummy"})
+        assert "KlodikSelftestDummy" not in T.autostart()
+        p.undo()
+        assert "KlodikSelftestDummy" in T.autostart()
+    finally:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, T.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            try:
+                winreg.DeleteValue(k, "KlodikSelftestDummy")
+            except OSError:
+                pass
+    # последний рубеж для новых рук
+    for bad_step in ({"tool": "verify", "args": {"command": "Remove-Item C:\\x -Recurse"}},
+                     {"tool": "run_script", "args": {"code": "format C:"}},
+                     {"tool": "sort_folder", "args": {"path": "C:\\Windows"}},
+                     {"tool": "autostart_off", "args": {"name": "нет-такого-xyz"}},
+                     {"tool": "reset_network", "args": {}}):
+        assert AG.step_problem(bad_step, "почисти компьютер"), bad_step
+    assert AG.step_problem({"tool": "reset_network", "args": {}}, "не работает интернет") is None
+    for keep in ("RtkAudUService", "Ollama", "Klodik", "Windows Security notification icon", "NVIDIA Broadcast"):
+        assert AG.KEEP_AUTOSTART.search(keep), keep               # драйверы, защита, мозги — из автозапуска не убираю
+    assert not AG.KEEP_AUTOSTART.search("EpicGamesLauncher")
+    many = AG.with_verify({"steps": [{"tool": "autostart_off", "args": {"name": f"x{i}"}} for i in range(5)]})
+    assert len(many["steps"]) == 3
+    fixed = AG.with_verify({"steps": [{"tool": "edit_file", "args": {}}]},
+                           f'Traceback:\n  File "{os.path.join(tmpd, "bad.py")}", line 1\nValueError: boom')
+    assert fixed["steps"][-1]["tool"] == "verify" and fixed["steps"][-1]["args"]["cwd"] == tmpd, fixed
+    assert T.tool_action("run_script", {"code": "Remove-Item x"}) == "anything_hard_to_undo"
+    assert p.decide(T.tool_action("ui_click", {})) == "ask" and p.decide(T.tool_action("autostart_off", {})) == "ask"
+    assert p.decide(T.tool_action("window", {})) == "auto" and p.decide(T.tool_action("reset_network", {})) == "double"
+    try:
+        T.window("нет-такого-окна-xyz", "focus")
+        raise AssertionError("окно")
+    except RuntimeError:
+        pass
+    p.gaming = True
+    try:
+        p.exec_tool("ui_click", {"name": "OK"})
+        raise AssertionError("клик в игре")
+    except RuntimeError as e:
+        assert "игре" in str(e)
+    p.gaming = False
+    from . import uia
+    try:
+        uia.type_into("Пароль", "123")
+        raise AssertionError("пароль")
+    except RuntimeError as e:
+        assert "пароли" in str(e)
+    # документы и поиск по смыслу (без модели — разбор текста и подсказки по дате)
+    import zipfile
+    from . import findex
+    docx = os.path.join(tmpd, "договор.docx")
+    with zipfile.ZipFile(docx, "w") as z:
+        z.writestr("word/document.xml", "<w:document><w:t>Договор аренды</w:t><w:t>квартиры</w:t></w:document>")
+    assert findex.doc_text(docx) == "Договор аренды квартиры", findex.doc_text(docx)
+    assert findex.days_hint("договор с прошлой недели") == 14 and "договор" in findex.words("где тот договор")
+    assert "Договор аренды" in AG.look_read_document({"path": docx})
+    # напоминания по событиям
+    from . import triggers as TG
+    t1 = TG.parse("когда открою фотошоп, напомни сохранить проект")
+    assert t1 == {"kind": "app", "what": "фотошоп", "text": "сохранить проект"}, t1
+    assert TG.parse("напомни поесть, когда закончу играть")["kind"] == "game_end"
+    assert TG.parse("когда сядет батарея до 15 напомни зарядить")["what"] == 15
+    assert TG.parse("напомни завтра в 9 позвонить") is None
+    snap = {"proc": "Photoshop.exe", "title": "Adobe Photoshop", "on_ac": True, "battery": None, "game_ended": False,
+            "came_back": False}
+    assert TG.fired(t1, snap) and not TG.fired(t1, {**snap, "proc": "chrome.exe", "title": "Google"})
+    p.send("когда открою блокнот, напомни выпить воды")
+    assert p.triggers and p.triggers[-1]["what"] == "блокнот"
+    p.send("отмени напоминание про воду")
+    assert not any(x["what"] == "блокнот" for x in p.triggers)
+    shutil.rmtree(tmpd, ignore_errors=True)
     p.hinted, p.game_t, p.prefs["rejected"] = {}, 4 * 3600, []
     p.hints()
     assert p.last_hint and p.last_hint[0] == "game"

@@ -1,6 +1,7 @@
 """Разговор и команды, таймеры, фото, друг."""
 from .looks import skins
 from .pet_brain import TASK_WORDS, AGENT_WORDS
+from . import triggers
 from .common import *  # noqa: F401,F403
 from .apps import *  # noqa: F401,F403
 from .winapi import *  # noqa: F401,F403
@@ -76,6 +77,8 @@ class PetTalk:
             return True if dry else (fn() or True)              # «сыграем в камень, ножницы, бумага» — целиком
         if m := re.match(r"^\s*(?:запомни|создай|сохрани|сделай)\s+режим\s+(\w+)\s*(?:[:—-]|это)?\s*(.+)$", text):
             return True if dry else (s.save_mode(m[1], m[2]) or True)
+        if trig := triggers.parse(text.strip()):              # «когда открою X, напомни …» — целиком, до запятых
+            return True if dry else (s.trigger_add(trig) or True)
         if m := re.match(r"^\s*(?:напечатай|введи текст|напиши текст)\s*:?\s*(.+)$", raw, re.I):
             return True if dry else (s.type_text(m[1]) or True)
         segs =[x for x in re.split(r"\s*,\s*|\s+(?:и|а потом|потом|затем)\s+", text) if x.strip()]
