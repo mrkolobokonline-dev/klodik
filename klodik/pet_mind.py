@@ -11,6 +11,7 @@ from . import common  # noqa: E402
 from .policy import PKG_DATA  # noqa: E402
 from .pet_fun import PERSONAS  # noqa: E402
 from .pet_learn import recall as recall_facts  # noqa: E402
+from .looks import HAT_LEVEL, PERSONA_HAT  # noqa: E402
 
 
 class PetMind:
@@ -367,6 +368,8 @@ class PetMind:
             return s.cos_hat
         if is_night():
             return "nightcap"
+        if PERSONA_HAT.get(getattr(s, "persona", "")):     # костюм под характер: пират, дворецкий, дерзкий
+            return PERSONA_HAT[s.persona]
         if 21 <= time.localtime().tm_hour < 23:
             return "pajama"                                # вечером — в пижамном колпаке
         m, d = time.localtime().tm_mon, time.localtime().tm_mday
@@ -377,6 +380,10 @@ class PetMind:
         return "winter" if m in (12, 1, 2) else "none"
 
     def set_hat(s, hat):
+        lvl, need = getattr(s, "soul", {}).get("level", 1), HAT_LEVEL.get(hat, 0)
+        if need > lvl:                                    # награда за уровень ещё не открыта
+            s.hat_var.set(s.hat)
+            return s.say(f"{HATS[hat]} откроется на {need} уровне. Сейчас у меня {lvl}-й — общайся со мной!", 4)
         s.push_undo("шапка", lambda p=s.hat: s.set_hat(p))
         s.hat = hat
         s.hat_var.set(hat)

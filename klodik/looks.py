@@ -62,6 +62,20 @@ NEW_HAT_WORDS = {"повар": "chef", "космонавт": "astronaut", "шл�
                  "детектив": "detective", "пижам": "pajama"}
 HATS.update(NEW_HATS)                                 # общий гардероб: старые + 20 новых
 HAT_WORDS.update(NEW_HAT_WORDS)
+# награды за уровни «Души»: открываются, когда Клодик дорастёт (до этого — «откроется на N уровне»)
+HAT_ART.update({
+    "bowtie": [(5, 6, 2, 2, "#c0392b"), (9, 6, 2, 2, "#c0392b"), (7, 6, 2, 1, "#8e2a20")],
+    "scarf": [(1, 6, 14, 1, "#2c55d1"), (4, 6, 1, 1, "#ece7dd"), (8, 6, 1, 1, "#ece7dd"), (12, 7, 2, 2, "#2c55d1"),
+              (12, 8, 2, 1, "#ece7dd")],
+    "halo": [(4, -4, 8, 1, "#ffd84a"), (3, -3, 1, 1, "#e8b923"), (12, -3, 1, 1, "#e8b923"), (4, -2, 8, 1, "#e8b923")],
+    "goldcrown": [(3, -1, 10, 1, "#f2c230"), (3, -3, 2, 2, "#f2c230"), (7, -4, 2, 3, "#f2c230"),
+                  (11, -3, 2, 2, "#f2c230"), (4, -1, 1, 1, "#2c55d1"), (7, -1, 2, 1, "#e0445a"),
+                  (11, -1, 1, 1, "#2e7d32"), (7, -5, 2, 1, "#fff3c4")],
+})
+HAT_LEVEL = {"bowtie": 2, "scarf": 3, "halo": 5, "goldcrown": 10}
+HATS.update({"bowtie": "Бабочка", "scarf": "Шарф", "halo": "Нимб", "goldcrown": "Золотая корона"})
+HAT_WORDS.update({"бабочк": "bowtie", "шарф": "scarf", "нимб": "halo", "золот": "goldcrown"})
+PERSONA_HAT = {"pirate": "pirate", "butler": "tophat", "sassy": "glasses"}   # в «Авто» — костюм под характер
 SKINS = os.path.join(DATA_DIR, "skins")
 _skin_cache = {}
 

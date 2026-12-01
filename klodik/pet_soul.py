@@ -7,6 +7,7 @@ import datetime as dt
 
 from .common import *  # noqa: F401,F403
 from .pet_tasks import read_json, write_json
+from .looks import HAT_LEVEL
 
 SOUL = os.path.join(DATA_DIR, "soul.json")
 BAD_DAY = re.compile(r"устал от всего|мне плохо|всё плохо|все плохо|грустно|тоскливо|депресс|не хочу ничего|"
@@ -83,7 +84,9 @@ class PetSoul:
             s.soul["level"] += 1
             s.moment(f"дорос до уровня {s.soul['level']}")
             s.emote("pride", "strong")
-            s.say(f"Ого, я подрос — уровень {s.soul['level']}! Спасибо, что общаешься со мной.", 5, speak=True)
+            gift = [HATS[h] for h, n in HAT_LEVEL.items() if n == s.soul["level"]]
+            s.say(f"Ого, я подрос — уровень {s.soul['level']}! Спасибо, что общаешься со мной."
+                  + (f" Открыл в гардеробе: {', '.join(gift)}!" if gift else ""), 5, speak=True)
         s.soul_save()
 
     def moment(s, text):

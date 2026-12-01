@@ -863,6 +863,18 @@ def selftest():
     b.follow(500, 500, 0, 1000)
     assert b.l.cget("text") == b.full
     b.w.destroy()
+    hat0, lvl0, per0 = p.hat, p.soul["level"], p.persona    # гардероб: награды за уровни и костюм под характер
+    p.soul["level"] = 1
+    p.set_hat("scarf")
+    assert p.hat != "scarf" and "откроется на 3" in p.bubble.full
+    p.soul["level"] = 3
+    p.set_hat("scarf")
+    assert p.hat == "scarf"
+    p.set_hat("auto")
+    p.persona = "pirate"
+    assert p.hat_now() in ("pirate", "nightcap") or getattr(p, "cos_hat", None)
+    p.persona, p.soul["level"] = per0, lvl0
+    p.set_hat(hat0)
     from .anim import dance_pose                            # танцы: робот, вертушка (спиной — без глаз), прыжки
     assert dance_pose("spin", 0.45)["eyes"] == "back" and dance_pose("robot", 0)["arms"] == "out"
     assert dance_pose("classic", 1) == {} and dance_pose("jumps", 1)["arms"] == "up"

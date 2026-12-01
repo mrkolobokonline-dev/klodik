@@ -11,6 +11,7 @@ from .tasks import fmt_when
 from .pet_tasks import write_json
 from .policy import LEVELS, POLICY_FILE
 from . import device
+from .looks import HAT_LEVEL
 
 
 
@@ -64,8 +65,9 @@ class PetWorld:
 
         look = sub()
         wear = tk.Menu(look, tearoff=0)
+        lvl = s.soul.get("level", 1)
         for k, v in HATS.items():
-            wear.add_radiobutton(label=v, value=k, variable=s.hat_var, command=lambda k=k: s.set_hat(k))
+            wear.add_radiobutton(label=v + (f"  · с {HAT_LEVEL[k]} ур." if HAT_LEVEL.get(k, 0) > lvl else ""), value=k, variable=s.hat_var, command=lambda k=k: s.set_hat(k))
         look.add_cascade(label="Гардероб", menu=wear)
         snow = tk.Menu(look, tearoff=0)
         for k, v in (("auto", "Только зимой"), ("on", "Включить"), ("off", "Выключить")):
