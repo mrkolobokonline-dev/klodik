@@ -698,6 +698,12 @@ def selftest():
     assert p.triggers and p.triggers[-1]["what"] == "блокнот"
     p.send("отмени напоминание про воду")
     assert not any(x["what"] == "блокнот" for x in p.triggers)
+    p.triggers, p.trig_state = [{"kind": "back", "what": "", "text": "выпить воды"}], {"game": False, "idle": 400}
+    p.check_triggers(0)                                            # вернулся после 6+ минут — сработало
+    assert not p.triggers and "выпить воды" in p.bubble.full, p.bubble.full
+    if p.state == "alarm":
+        p.stop_alarm()
+    p.smart_tick()                                                 # фоновый присмотр и события не падают
     shutil.rmtree(tmpd, ignore_errors=True)
     p.hinted, p.game_t, p.prefs["rejected"] = {}, 4 * 3600, []
     p.hints()
