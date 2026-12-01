@@ -96,20 +96,38 @@ PARTICLE = {"stars": ("✦", "#ffd84a"), "drop": ("•", "#7cc4ff"), "zzz": ("z"
             "sparkle": ("✧", "#ffd84a"), "notes": ("♪", "#5b6ee1"), "dots": ("…", "#6f5d55")}
 
 
+def tone(color, k):
+    """Тот же цвет светлее (k > 0, к белому) или темнее (k < 0, к чёрному) — объём как у корпусов в DESIGN.md."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    t = 255 if k > 0 else 0
+    return "#%02x%02x%02x" % tuple(round(v + (t - v) * abs(k)) for v in (r, g, b))
+
+
+SHADOW = "#2a2320"                                    # тень на «полу» (окно прозрачное, полупрозрачности нет)
+
+
 def paint2(c, ox, oy, sp):
-    """Клодик по слоям. sp: color, legs, squash, stretch, puff, arms, eyes, sh, brow, mouth, blush, hat, hat_dx, hat_dy."""
+    """Клодик по слоям. sp: color, legs, squash, stretch, puff, arms, eyes, sh, brow, mouth, blush, hat, hat_dx, hat_dy,
+    ground (стоит на полу — рисуем тень под ногами)."""
     color = sp.get("color", ORANGE)
+    hi, lo = tone(color, 0.3), tone(color, -0.25)
 
     def px(col, row, w, h, fill=color):
         c.create_rectangle(ox + col * C, oy + row * C, ox + (col + w) * C, oy + (row + h) * C, fill=fill, outline="")
     st, puff, squash = sp.get("stretch", 0), sp.get("puff", 0), sp.get("squash", 0)
+    if sp.get("ground"):                                          # тень у ног: низ окна = пол
+        c.create_oval(ox + 1 * C, H - 4, ox + 15 * C, H + 4, fill=SHADOW, outline="")
     px(2 - puff, -st, 12 + 2 * puff, 7 + st)                          # тело (выше — потянулся, шире — надулся)
-    for a in ARMS.get(sp.get("arms", "normal"), ARMS["normal"]):
-        px(*a)
+    px(3 - puff, -st, 10 + 2 * puff, 1, hi)                           # блик сверху
+    px(2 - puff, 6, 12 + 2 * puff, 1, lo)                             # литая тень снизу
+    for col, row, w, h in ARMS.get(sp.get("arms", "normal"), ARMS["normal"]):
+        px(col, row, w, h)
+        if h > 1:
+            px(col, row + h - 1, w, 1, lo)
     legs = sp.get("legs", -1)
     for i, col in enumerate((3, 5, 10, 12)):
         lifted = legs >= 0 and (i % 2) == legs
-        px(col, 7, 1, (2 if lifted else 3) - squash)
+        px(col, 7, 1, (2 if lifted else 3) - squash, lo)
     hat, sh = sp.get("hat", "none"), sp.get("sh", 0)
     eyes = sp.get("eyes", "open")
     if hat not in FACE:

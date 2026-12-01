@@ -612,7 +612,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         ring = int(t * 10) % 2 if st == "alarm" else -1
         hat = s.hat_now()
         sp = {"color": "#e0553f" if eyes == "angry" else ORANGE, "legs": legs, "squash": squash, "eyes": eyes, "sh": sh,
-              "mouth": mouth, "hat": hat}
+              "mouth": mouth, "hat": hat, "ground": not air}
         anim = s.prefs.get("anim", "max")
         pose = s.pose if s.pose and st not in ("sleep", "job", "dozer_out", "drag") else None
         if not pose and st in ("idle", "walk") and not air and not blink:
