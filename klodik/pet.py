@@ -296,6 +296,9 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                 s.quiz_got(text)
             elif kind == "plan":
                 s.plan_ready(text)
+            elif kind == "agent_step":                    # агент смотрит в компьютер — показываю, что именно
+                if s.thinking:
+                    s.say(text, 6)
             elif kind == "plan_step":
                 s.say(text, 6, speak=text.startswith(("✗", "Готово")))
                 s.emote("pride" if text == "Готово!" else "doubt" if text.startswith("✗") else "interest", "light")

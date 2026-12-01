@@ -69,13 +69,16 @@ class AI:
             d = json.load(r)
         return d["candidates"][0]["content"]["parts"][0]["text"].strip()
 
-    def ollama(s, system, prompt, want_json, tokens, smart=True, image=None):
+    def ollama(s, system, prompt, want_json, tokens, smart=True, image=None, ctx=None, agent=False):
         e = env()
         models = ollama_models()
         if models is None:
             raise RuntimeError("Ollama не запущена")
         key = "OLLAMA_MODEL_VISION" if image else ("OLLAMA_MODEL_SMART" if smart else "OLLAMA_MODEL_FAST")
         want = e.get(key)
+        if agent:                                  # агенту — самая толковая из установленных (qwen3 лучше с инструментами)
+            want = e.get("OLLAMA_MODEL_AGENT") or next((m for m in models if m.startswith("qwen3")), None) or \
+                e.get("OLLAMA_MODEL_SMART")
         model = want if want and any(m.startswith(want) for m in models) else pick_model(models)
         if not model:
             raise RuntimeError("нет моделей Ollama")
@@ -85,21 +88,22 @@ class AI:
         t0 = time.time()
         d = ollama_call("/api/chat", {"model": model, "stream": False, "keep_alive": "10m",
                                       **({"format": "json"} if want_json else {}),
-                                      "options": {"num_predict": tokens, "temperature": 0.7},
+                                      **({"think": False} if model.startswith("qwen3") else {}),   # без «размышлений» — быстрее
+                                      "options": {"num_predict": tokens, "temperature": 0.7, **({"num_ctx": ctx} if ctx else {})},
                                       "messages": [{"role": "system", "content": system}, msg]}, 300)
-        if smart and not image and time.time() - t0 > 20:
+        if smart and not image and not agent and time.time() - t0 > 20:
             s.slow_until = time.time() + 600
             log_error(f"Ollama {model} ответила за {time.time() - t0:.0f} с — 10 минут болтаю быстрой моделью")
         return d["message"]["content"].strip()
 
-    def ask(s, system, prompt, task="chat", private=True, want_json=False, tokens=400, image=None):
+    def ask(s, system, prompt, task="chat", private=True, want_json=False, tokens=400, image=None, ctx=None):
         """Главный вход. private=True — только локально (личное, память, буфер, файлы, картинки).
         task: chat / plan / code / summarize / explain — для сложного (и не личного) пробуем Gemini."""
         cloud_ok = (not private and image is None and task in ("plan", "code", "summarize", "explain", "chat")
                     and s.can_cloud())
         key = hashlib.sha1(f"{task}|{system}|{prompt}".encode()).hexdigest()
         hit = s.cache.get(key)
-        if hit and time.time() - hit["t"] < 86400 and task != "chat":   # повтор за сутки — из кэша
+        if hit and time.time() - hit["t"] < 86400 and task not in ("chat", "agent"):   # повтор за сутки — из кэша
             s.where = hit["w"]
             return hit["a"]
         ans = None
@@ -111,9 +115,10 @@ class AI:
             except (OSError, ValueError, KeyError, IndexError) as e:   # лимит 429, нет сети, сбой — идём локально
                 log_error(f"Gemini: {e} — переключаюсь на Ollama")
         if ans is None:
-            ans = s.ollama(system, prompt, want_json, tokens, smart=task != "fast" and time.time() > s.slow_until, image=image)   # умная — на видеокарте быстро
+            ans = s.ollama(system, prompt, want_json, tokens, smart=task != "fast" and time.time() > s.slow_until, image=image, ctx=ctx,
+                             agent=task == "agent")   # умная — на видеокарте быстро
             s.where = "local"
-        if task != "chat":
+        if task not in ("chat", "agent"):
             s.cache[key] = {"t": time.time(), "a": ans, "w": s.where}
             s.cache = dict(list(s.cache.items())[-300:])
             try:
