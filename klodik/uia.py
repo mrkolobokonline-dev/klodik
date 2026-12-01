@@ -57,6 +57,30 @@ def elements(hwnd=None, window=""):
     return out, (w["title"] if w else "")
 
 
+def own_thread(fn):
+    """Каждое обращение к UI Automation — в своём свежем потоке: в собранном exe COM-объекты звука (pycaw) и
+    UIA в одном потоке после загрузки голосовых библиотек роняли процесс. В отдельном потоке — стабильно."""
+    def run(*a, **kw):
+        box = {}
+
+        def go():
+            try:
+                box["r"] = fn(*a, **kw)
+            except BaseException as e:  # передаю ошибку вызывающему как есть
+                box["e"] = e
+        th = threading.Thread(target=go, daemon=True)
+        th.start()
+        th.join(60)
+        if "e" in box:
+            raise box["e"]
+        if "r" not in box:
+            raise RuntimeError("окно не ответило за минуту")
+        return box["r"]
+    run.__wrapped__ = fn
+    return run
+
+
+@own_thread
 def describe(limit=80, window=""):
     els, title = elements(window=window)
     seen, rows = set(), []
@@ -84,6 +108,7 @@ def _pattern(mod, e, pid, iface):
         return None
 
 
+@own_thread
 def click(name, window=""):
     mod, _ = _uia()
     (nm, kind, e), title = find(name, window)
@@ -106,6 +131,13 @@ def click(name, window=""):
 def type_into(name, text, window=""):
     if re.search(r"парол|password|cvv|карт", name, re.I):
         raise RuntimeError("пароли и карты не вписываю — это владелец делает сам")
+    nm, title, old = _set_value(name, text, window)
+    return f"вписал в «{nm}» ({title})", (lambda: _set_value(name, old, window))   # откат — тоже в своём потоке
+
+
+@own_thread
+def _set_value(name, text, window=""):
+    """→ (имя поля, окно, прежний текст)."""
     mod, _ = _uia()
     (nm, kind, e), title = find(name, window)
     p = _pattern(mod, e, VALUE, mod.IUIAutomationValuePattern)
@@ -113,4 +145,4 @@ def type_into(name, text, window=""):
         raise RuntimeError(f"в «{nm}» нельзя вписать текст")
     old = p.CurrentValue
     p.SetValue(text)
-    return f"вписал в «{nm}» ({title})", (lambda: p.SetValue(old))
+    return nm, title, old
