@@ -1126,7 +1126,23 @@ def selftest():
     assert b.size[1] == h0 + 40 and b.c.find_withtag("bk0") and b.c.find_withtag("bk1")
     b.activate(secondary=True)
     assert hits == ["нет"]
+    w0 = b.size[0]                                          # тип облачка: рамка цвета типа и место под значок
+    b.mark("warn")
+    assert b.size[0] == w0 + 18 and any(b.c.itemcget(i, "fill") == "#d9a420" for i in b.c.find_all())
     b.w.destroy()
+    st0, prefs0 = p.state, dict(p.prefs)                    # прыжок с приседом: сначала сжался, потом оттолкнулся
+    p.prefs["anim"], p.state, p.vy, p.y = "max", "idle", 0.0, p.ground
+    p.hop(-230.0)
+    assert p.vy == 0 and p.crouch
+    p.key = None
+    p.draw()
+    p.clock += 0.2
+    p.move(0.0)
+    assert p.vy == -230.0 and p.crouch is None
+    p.y, p.vy, p.fell = p.ground - 1, 50.0, True            # окно исчезло из-под ног → упал → отряхивается
+    p.move(0.05)
+    assert p.shake_until > p.clock and not p.fell
+    p.state, p.prefs = st0, prefs0
     hat0, lvl0, per0 = p.hat, p.soul["level"], p.persona    # гардероб: награды за уровни и костюм под характер
     p.soul["level"] = 1
     p.set_hat("scarf")

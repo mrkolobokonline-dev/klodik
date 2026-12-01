@@ -32,14 +32,16 @@ class PetSafety:
             return fn()
         if d == "forbidden":
             s.log(action, what, "запрещено политикой")
-            return s.say(f"Это я не делаю никогда: {what}. Так записано в политике безопасности "
-                         f"(%APPDATA%\\Klodik\\policy.json).", 6, speak=True)
+            s.say(f"Это я не делаю никогда: {what}. Так записано в политике безопасности "
+                  f"(%APPDATA%\\Klodik\\policy.json).", 6, speak=True)
+            return s.bubble.mark("warn")
         if d == "advise":
             s.log(action, what, "подсказал (Советник)")
             return s.say(f"Я бы сделал так: {what}. Сейчас я Советник — сделай сам или переключи меня на «Помощника».",
                          6, speak=True)
         if d == "double":
-            return s.ask_confirm(f"Важное действие: {what}. Точно?", lambda: s.ask_second(action, what, fn))
+            s.ask_confirm(f"Важное действие: {what}. Точно?", lambda: s.ask_second(action, what, fn))
+            return s.bubble.mark("warn")
         s.ask_confirm(f"Сделать: {what}?", lambda: s.run_logged(action, what, fn))
 
     def ask_second(s, action, what, fn):

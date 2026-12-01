@@ -294,6 +294,7 @@ class PetTalk:
             s.add_timer(60, note)
 
         s.bubble.actions(snooze, s.stop_alarm, labels=("Ещё минуту", "Выключить"))
+        s.bubble.mark("remind")
         s.emote("surprise", "strong")
         if s.tts_on:
             s.speaker.say("Время! " + note if note else "Время! Таймер сработал.")
@@ -353,6 +354,7 @@ class PetTalk:
         text = (processes_text + "\n\n" if processes_text else "") + s.stats.summary()
         s.say(text, 12, speak=False)
         s.bubble.actions(lambda: s.fx.start("taskmgr.exe"), labels=("Диспетчер задач",))
+        s.bubble.mark("warn")
 
     def stow_current_window(s):
         windows = {window["hwnd"]: window for window in s.windows()}

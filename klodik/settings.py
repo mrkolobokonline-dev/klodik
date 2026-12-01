@@ -7,6 +7,7 @@ from .voice import VOICES
 from .pet_fun import PERSONAS
 from .pet_pc import write_json, MODES
 from .pet_smart import MEMORY
+from .looks import paint2, HAT_LEVEL
 
 HELP = """Позвать: «Клодик» (или зажми правый Ctrl). 20 секунд после команды — можно без имени.
 Программы: открой Steam · закрой Дискорд · сверни/разверни/покажи окно · что можешь запустить
@@ -61,7 +62,28 @@ def open_settings(p):
     heading(f, "Характер")
     segments(f, [(k, v[0]) for k, v in PERSONAS.items()], p.persona_var, p.set_persona)
     heading(f, "Гардероб")
-    segments(f, list(HATS.items()), p.hat_var, p.set_hat)
+    row = tk.Frame(f, bg=BG)
+    row.pack(fill="x")
+    fit = tk.Canvas(row, width=W, height=H, bg=device.LCD, highlightthickness=8, highlightbackground=device.BEZEL)
+    fit.pack(side="left", anchor="n", padx=(0, 10))
+    right = tk.Frame(row, bg=BG)
+    right.pack(side="left", fill="x", expand=True)
+    segments(right, list(HATS.items()), p.hat_var, p.set_hat)
+
+    def try_on(*_):                                  # примерочная: Клодик в выбранной вещи; закрытая — силуэт
+        fit.delete("all")
+        hat = p.hat_var.get()
+        if hat == "auto" and hasattr(p, "hat_now"):
+            hat = p.hat_now()
+        paint2(fit, OX + 8, H - 10 * C + 4, {"hat": hat, "ground": True, "eyes": "happy", "mouth": "smile"})
+        need, lvl = HAT_LEVEL.get(hat, 0), getattr(p, "soul", {}).get("level", 1)
+        if need > lvl:
+            for item in fit.find_all():
+                fit.itemconfig(item, fill=device.INK_DIM)
+            fit.create_text(W / 2 + 8, 20, text=f"с {need} ур.", fill=device.INK, font=(device.MONO, 9, "bold"))
+    try_on()
+    win.top.fit_trace = p.hat_var.trace_add("write", try_on)
+    win.top.bind("<Destroy>", lambda e: e.widget is win.top and p.hat_var.trace_remove("write", win.top.fit_trace))
 
     # Мозг
     f = tab("Мозг")

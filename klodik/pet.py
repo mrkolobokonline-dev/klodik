@@ -18,7 +18,7 @@ from .pet_fun import PetFun
 from .pet_safety import PetSafety
 from .pet_onboard import PetOnboard
 from .pet_prefs import PetPrefs
-from .looks import hourglass, paint2, particles
+from .looks import hourglass, paint2, particles, tone
 from .pet_scenes import PetScenes
 from .pet_brain import PetBrain
 from .anim import EMO, Emotions, micro, trick, dance_pose
@@ -46,6 +46,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         s.start_x = start_button_x(s.L, s.R)
         s.x, s.y, s.vy = float(random.randint(s.L, s.R - W)), float(s.B - H), 0.0
         s.landed_t = -9.0                                  # когда приземлился: сплющиться и пыль
+        s.crouch, s.shake_until, s.peek_until, s.fell = None, 0.0, 0.0, False   # присед, отряхнулся, подглядывает
         s.dir, s.state, s.timer, s.target = 1, "walk", 6.0, None
         s.press, s.dragging, s.pos, s.key = None, False, None, None
         s.bubble, s.inp, s.thinking, s.history = Bubble(root), None, False, []
@@ -379,7 +380,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                     emo = d.get("emotion") if d.get("emotion") in s.emo_names else "joy"
                     s.emote(emo, d.get("intensity") if d.get("intensity") in ("light", "medium", "strong") else "light")
                     s.state, s.timer = "idle", 1.0
-                    s.vy = -230.0                         # подпрыгнуть от радости
+                    s.hop(-230.0)                         # подпрыгнуть от радости
                 else:
                     s.say(f"Не получилось спросить: {text}", 6)
                     s.state, s.timer = "idle", 1.6
@@ -450,15 +451,26 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         if s.stats.disk_free is not None and s.stats.disk_free < 15 and now - s.warned.get("disk", 0) > 3600:
             s.warned["disk"] = now
             s.say(f"На диске C осталось {s.stats.disk_free:.0f} ГБ!", 6)
+            s.bubble.mark("warn")
 
     def at_edge(s, d):
         """Упёрся в край экрана в сторону d — дальше не дотянуться, значит «дошёл»."""
         return (d < 0 and s.x <= s.L + 1) or (d > 0 and s.x >= s.R - W - 1)
 
+    def hop(s, vy, vx=None):
+        """Прыжок с приседом: 0.12 с сжимается, потом отталкивается (в «минимуме» анимаций — сразу)."""
+        if s.prefs.get("anim") == "min":
+            s.vy, s.vx = vy, s.vx if vx is None else vx
+        else:
+            s.crouch = (s.clock + 0.12, vy, vx)
+
     def move(s, dt):
         st = s.state
         if st == "drag":
+            s.crouch = None
             return
+        if s.crouch and s.clock >= s.crouch[0]:            # присел — теперь прыжок
+            s.vy, s.vx, s.crouch = s.crouch[1], s.crouch[2] if s.crouch[2] is not None else s.vx, None
         cx = s.x + W / 2
         if s.y < s.ground - 0.5 or s.vy < 0:              # в воздухе
             prev = s.y
@@ -483,6 +495,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                     if s.vy > 650:                        # падал с высоты больше ~300 px — «Ого!»
                         s.landed_hard(s.vy * s.vy / (2 * G))
                     s.y, s.vy, s.vx = s.ground, 0.0, 0.0
+                    if s.fell:                            # окно исчезло из-под ног — отряхивается
+                        s.fell, s.shake_until = False, s.clock + 0.7
             return
         if st == "dance" and s.dance_style == "jumps" and int(s.clock * 1.5) != s.hop_n:
             s.hop_n, s.vy = int(s.clock * 1.5), -190.0      # танец «прыжки»: прыжок на каждый такт
@@ -493,15 +507,15 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                 px = s.root.winfo_pointerx()
                 if pose.get("jump_away"):
                     s.dir = -1 if px > cx else 1
-                    s.vy, s.vx = -260.0, s.dir * 180.0
+                    s.hop(-260.0, s.dir * 180.0)
                 elif pose.get("walk_to_cursor"):
                     s.target = max(s.L, min(px - W // 2 - 80 * (1 if px > cx else -1), s.R - W))
                     s.state, s.timer, s.dir = "walk", 6, (1 if s.target > s.x else -1)
                 elif pose.get("hide_edge"):
                     s.target = s.L if cx < (s.L + s.R) / 2 else s.R - W
                     s.state, s.timer, s.dir = "walk", 8, (1 if s.target > s.x else -1)
-            if pose.get("hop") and s.vy == 0:
-                s.vy = -170.0
+            if pose.get("hop") and s.vy == 0 and not s.crouch:
+                s.hop(-170.0)
         if st == "job":
             s.job_step(dt, cx)
         elif st == "fetch":
@@ -541,7 +555,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                 s.x += s.dir * min(RUN * 0.7 * dt, abs(s.target - s.x))
             else:                                         # прыжок ровно до верха окна (+ запас)
                 height = s.y - (s.climb[1] - H) + 25
-                s.vy = -math.sqrt(2 * G * max(height, 30))
+                s.hop(-math.sqrt(2 * G * max(height, 30)))
                 s.state, s.timer = "idle", 3                 # idle тоже может приземлиться на окно
                 s.say("Хоп!", 1)
         elif st == "alarm":
@@ -551,8 +565,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             if abs(px - s.x) > 20:
                 s.dir = 1 if px > s.x else -1
                 s.x += s.dir * min(RUN * 1.3 * dt, abs(px - s.x))
-            else:
-                s.vy = -320.0                             # прыгает и звенит у курсора
+            elif s.vy == 0 and not s.crouch:
+                s.hop(-320.0)                             # прыгает и звенит у курсора
         elif st == "photo":
             s.photo_t += dt
             if s.photo_t >= 0.8 and s.photo_t - dt < 0.8:
@@ -696,7 +710,24 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                       eyes="down" if s.job_t < 0.65 else "up")
         elif acting and anim != "min" and s.job["anim"] == "knock":
             sp.update(arms="wave" if int(s.job_t * 8) % 2 else "up", eyes="up")
-        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears, glass, prop, dust)
+        if s.crouch:                                       # присел перед прыжком
+            sp.update(squash=1, legs=-1, arms="down")
+        if st == "drag" and anim != "min":                 # висит в руке — болтает ногами
+            sp.update(legs=int(t * 10) % 2, eyes="wide", arms="up", ground=False)
+        if t < s.shake_until:                              # отряхивается после падения с окна
+            sway = 1 if int(t * 16) % 2 else -1
+            sp.update(eyes="closed", mouth=-1)
+        if t < s.peek_until and st == "idle" and s.surface and not pose:   # смотрит вниз через край окна
+            sp.update(eyes="down", sh=s.dir)
+        hour = time.localtime().tm_hour
+        if (hour >= 21 or hour < 6) and eyes != "angry":   # вечером в комнате темнее — и Клодик тоже
+            sp["color"] = tone(sp["color"], -0.14)
+        snow = 1 if s.snow and anim != "min" else -1       # идёт снег — на макушке снежная шапочка
+        due = [r["t"] for r in getattr(s, "reminders", ())]
+        soon = int(t * 3) % 2 if due and min(due) - time.time() < 60 and st != "alarm" else -1   # «!» — вот-вот напомню
+        waves = int(t * 3) % 3 if carry and carry[0] == "mic" and anim != "min" else -1          # слушаю
+        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears, glass, prop,
+               dust, snow, soon, waves)
         if key == s.key:
             return
         s.key = key
@@ -705,6 +736,16 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         oy = H - 10 * C + sp["squash"] * C
         ox = OX + sway * C
         paint2(c, ox, oy, sp)
+        if snow >= 0 and sp["hat"] == "none":              # снежная шапочка на макушке
+            top = oy - sp.get("stretch", 0) * C
+            c.create_rectangle(ox + 4 * C, top - C, ox + 12 * C, top, fill="#eef2f8", outline="")
+            c.create_rectangle(ox + 6 * C, top - 2 * C, ox + 10 * C, top - C, fill="#eef2f8", outline="")
+        if soon >= 0 and soon:
+            c.create_text(ox + 1 * C, oy - 3 * C, text="!", fill="#e0445a", font=("Consolas", 14, "bold"))
+        if waves >= 0:                                     # звуковые волны у уха
+            for n in range(waves + 1):
+                c.create_rectangle(ox + (16 + n) * C - 2, oy + (2 - n) * C, ox + (16 + n) * C + 1, oy + (4 + n) * C,
+                                   fill="#7cc4ff", outline="")
         if glass is not None:
             hourglass(c, ox, oy, glass)
         if part_key:

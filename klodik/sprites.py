@@ -73,7 +73,7 @@ class Bubble:
         s.l.bind("<Button-1>", lambda _: s.activate())
         s.l.bind("<Button-3>", lambda _: s.activate(secondary=True))
         s.until, s.size, s.pos, s.opened = 0, (0, 0), None, 0
-        s.full, s.thought, s.base, s.labels = "", False, (110, 40), ()
+        s.full, s.thought, s.base, s.labels, s.kind = "", False, (110, 40), (), None
         s.hover = None
         s.primary = s.secondary = None
         s.l.bind("<Enter>", lambda _: setattr(s, "hover", time.monotonic()))
@@ -93,7 +93,7 @@ class Bubble:
         s.l.config(text=text, image=image or "")
         s.l.image = image
         now = time.monotonic()
-        s.full, s.thought = text, thought
+        s.full, s.thought, s.kind = text, thought, None
         s.until, s.opened = now + secs + (len(text) / s.TYPE_CPS if animate else 0), now if animate else 0
         s.w.update_idletasks()
         s.base, s.labels = (max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23 + (16 if thought else 0)), ()
@@ -114,8 +114,19 @@ class Bubble:
         s.c.config(width=bw, height=bh)
         s.c.delete("all")
         foot = 22 if s.thought else 6                       # снизу место под хвостик
-        device.rrect(s.c, 1, 3, bw - 1, bh - foot, 13, fill=device.BEZEL, outline="")
-        device.rrect(s.c, 7, 6, bw - 7, bh - foot - 5, 9, fill=device.LCD, outline="")
+        bezel = {"remind": device.COBALT, "warn": "#d9a420"}.get(s.kind, device.BEZEL)
+        hour = time.localtime().tm_hour
+        glass = "#bfcda2" if hour >= 21 or hour < 6 else device.LCD   # вечером экранчик светится ярче
+        s.l.config(bg=glass)
+        device.rrect(s.c, 1, 3, bw - 1, bh - foot, 13, fill=bezel, outline="")
+        device.rrect(s.c, 7, 6, bw - 7, bh - foot - 5, 9, fill=glass, outline="")
+        if s.kind:                                          # значок типа в правом верхнем углу: часы или «!»
+            device.rrect(s.c, bw - 25, 0, bw - 3, 20, 7, fill=bezel, outline="")
+            if s.kind == "remind":
+                s.c.create_oval(bw - 21, 3, bw - 7, 17, fill="white", outline="")
+                s.c.create_line(bw - 14, 10, bw - 14, 5, bw - 14, 10, bw - 10, 12, fill=device.INK, width=2)
+            else:
+                s.c.create_text(bw - 14, 10, text="!", fill=device.INK, font=(device.UI, 11, "bold"))
         if s.thought:                                       # мысли: два кружочка вместо уголка
             s.tail = [s.c.create_oval(0, 0, 0, 0, fill=device.LCD, outline=device.BEZEL, width=2) for _ in range(2)]
         else:
@@ -134,6 +145,13 @@ class Bubble:
             s.c.tag_bind(tag, "<Enter>", lambda _: setattr(s, "hover", time.monotonic()))
             s.c.tag_bind(tag, "<Leave>", lambda _: s.resume())
             x += w + 8
+
+    def mark(s, kind):
+        """Тип облачка: "remind" — синяя рамка и часики, "warn" — жёлтая рамка и «!»."""
+        if kind and not s.kind:
+            s.base = (s.base[0] + 18, s.base[1])           # место под значок справа
+        s.kind = kind
+        s.frame()
 
     def actions(s, primary, secondary=None, labels=()):
         """Клик по облачку — primary, ПКМ — secondary. labels — подписи клавиш в облачке (главная первой)."""

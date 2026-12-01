@@ -175,7 +175,14 @@ class PetWorld:
         if is_night() and random.random() < 0.3:
             return s.sleep()
         if s.surface:
-            if r < 0.45:
+            if r < 0.08:                                   # прикорнул прямо на окне
+                return s.sleep()
+            if r < 0.25:                                   # подглядывает вниз через край окна
+                cx, (left, _, right, _) = s.x + W / 2, s.surf
+                s.dir = -1 if cx - left < right - cx else 1
+                s.state, s.timer = "idle", random.uniform(2.5, 4)
+                s.peek_until = s.clock + s.timer
+            elif r < 0.45:
                 s.state, s.timer = "idle", random.uniform(2, 7)
             elif r < 0.85:
                 s.state, s.timer, s.dir = "walk", random.uniform(2, 6), random.choice((-1, 1))
@@ -239,4 +246,5 @@ class PetWorld:
             return
         if not fr:
             s.say(random.choice(["Ааа!", "Эй, куда окно?!", "Падаю!"]), 1.5)
+            s.fell = True
         s.surface = s.surf = None

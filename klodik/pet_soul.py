@@ -272,6 +272,13 @@ class PetSoul:
                            f"Цели: {'; '.join(so['goals'])}\nЛюбимое: "
                            f"{', '.join(f'{k} — {v}' for k, v in so['favorites'].items()) or 'пока не выбрал'}"
                       ).pack(anchor="w", fill="x")
+        bar = tk.Canvas(win.body, width=600, height=22, bg=device.GR[0], highlightthickness=0)
+        bar.pack(anchor="w", pady=(8, 0))
+        frac = min(1.0, so["xp"] / (100 * so["level"]))
+        device.rrect(bar, 0, 4, 520, 20, 5, fill=device.BEZEL, outline="")
+        for i in range(round(frac * 40)):                 # опыт — пиксельные сегменты, как батарейка
+            bar.create_rectangle(4 + i * 12.8, 8, 4 + i * 12.8 + 10, 16, fill=device.COBALT, outline="")
+        bar.create_text(530, 12, text=f"ур. {so['level']}", anchor="w", fill=device.CAP, font=(device.MONO, 10, "bold"))
         device.heading(win.body, "Черты (двигай — Клодик поменяет характер)")
         for k in list(so["traits"]):
             row = tk.Frame(win.body, bg=device.GR[0])
