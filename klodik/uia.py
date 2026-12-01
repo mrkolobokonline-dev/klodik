@@ -68,6 +68,8 @@ def own_thread(fn):
                 box["r"] = fn(*a, **kw)
             except BaseException as e:  # передаю ошибку вызывающему как есть
                 box["e"] = e
+            finally:
+                com_done()                                  # COM-объекты окна умирают в своём потоке
         th = threading.Thread(target=go, daemon=True)
         th.start()
         th.join(60)

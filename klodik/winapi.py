@@ -116,9 +116,13 @@ class Effects:
             from pycaw.pycaw import AudioUtilities
 
             endpoint = AudioUtilities.GetSpeakers().EndpointVolume
-            return round(100 * endpoint.GetMasterVolumeLevelScalar()), bool(endpoint.GetMute())
+            res = round(100 * endpoint.GetMasterVolumeLevelScalar()), bool(endpoint.GetMute())
+            del endpoint
+            return res
         except Exception:
             return None
+        finally:
+            com_done()
 
     def screenshot(s):
         d = pictures_dir()

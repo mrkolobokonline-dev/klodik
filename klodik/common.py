@@ -173,6 +173,13 @@ def pictures_dir():
     return os.path.join(buf.value or os.path.expanduser("~"), "Клодик")
 
 
+def com_done():
+    """Убрать COM-объекты (звук, UI Automation) сразу и в этом же потоке. Иначе их соберёт сборщик мусора в
+    чужом потоке, и собранный exe падает с «access violation» (comtypes Release не в своём потоке)."""
+    import gc
+    gc.collect()
+
+
 def run_quiet(cmd, **kw):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, creationflags=NOWIN, **kw)

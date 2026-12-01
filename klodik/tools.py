@@ -44,11 +44,17 @@ def _endpoint():
 
 
 def get_volume():
-    return round(_endpoint().GetMasterVolumeLevelScalar() * 100)
+    try:
+        return round(_endpoint().GetMasterVolumeLevelScalar() * 100)
+    finally:
+        com_done()
 
 
 def set_volume(percent):
-    _endpoint().SetMasterVolumeLevelScalar(max(0, min(100, float(percent))) / 100, None)
+    try:
+        _endpoint().SetMasterVolumeLevelScalar(max(0, min(100, float(percent))) / 100, None)
+    finally:
+        com_done()
 
 
 def get_brightness():
@@ -331,11 +337,15 @@ def media(do):
 
 def unmute():
     e = _endpoint()
-    was = bool(e.GetMute())
-    e.SetMute(0, None)
-    if e.GetMasterVolumeLevelScalar() < 0.05:
-        e.SetMasterVolumeLevelScalar(0.3, None)
-    return was
+    try:
+        was = bool(e.GetMute())
+        e.SetMute(0, None)
+        if e.GetMasterVolumeLevelScalar() < 0.05:
+            e.SetMasterVolumeLevelScalar(0.3, None)
+        return was
+    finally:
+        del e
+        com_done()
 
 
 def elevated(cmd):

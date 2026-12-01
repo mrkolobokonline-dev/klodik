@@ -372,6 +372,8 @@ def look_audio(a):
         rows.append(f"громкость {round(e.GetMasterVolumeLevelScalar() * 100)}%, звук {'ВЫКЛЮЧЕН' if e.GetMute() else 'включён'}")
         sp = AudioUtilities.GetSpeakers()
         rows.append(f"вывод по умолчанию: {getattr(sp, 'FriendlyName', '') or 'есть'}")
+        del e, sp
+        com_done()
     except Exception as e:  # нет звуковой карты/драйвера — это и есть находка
         rows.append(f"динамики не открываются: {type(e).__name__} {str(e)[:80]}")
     out, _, _ = T.ps("Get-PnpDevice -Class AudioEndpoint -PresentOnly | ForEach-Object { $_.FriendlyName + ' — ' + "

@@ -54,6 +54,8 @@ class AudioMeter:
             dev = AudioUtilities.GetSpeakers()
             meter = cast(getattr(dev, "_dev", dev).Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None),
                          POINTER(IAudioMeterInformation))
+            del dev
+            com_done()                                   # промежуточные COM-объекты — здесь, а не в чужом потоке
             s.ok = True
             while True:
                 s.peak = float(meter.GetPeakValue())
