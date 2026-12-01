@@ -590,7 +590,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         beat = s.meter.peak > 0.25 if st == "dance" and s.meter.ok else int(t * 4) % 2 == 0
         legs = (int(t * (12 if st != "walk" else 8)) % 2 if going and not air else
                 (int(t * 4) % 2 if st == "dance" else -1))
-        squash = 1 if st == "sleep" or (acting and int(t * 10) % 2) or (st == "dance" and beat) else 0
+        dust = int((t - s.landed_t) / 0.06) if t - s.landed_t < 0.24 and not air else -1   # 4 кадра пыли
+        squash = 1 if dust in (0, 1) or st == "sleep" or (acting and int(t * 10) % 2) or (st == "dance" and beat) else 0
         sway = (1 if int(t * (3 if st == "dance" else 6)) % 2 else -1) if dancing else 0
         blink = (t % 4.4) < 0.15
         look = s.look if st in ("idle", "eat") and not going else None
@@ -616,6 +617,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         hat = s.hat_now()
         sp = {"color": "#e0553f" if eyes == "angry" else ORANGE, "legs": legs, "squash": squash, "eyes": eyes, "sh": sh,
               "mouth": mouth, "hat": hat, "ground": not air}
+        if air and s.vy < -120:                            # летит вверх — вытянулся
+            sp["stretch"] = 1
         anim = s.prefs.get("anim", "max")
         pose = s.pose if s.pose and st not in ("sleep", "job", "dozer_out", "drag") else None
         if not pose and st in ("idle", "walk") and not air and not blink:
@@ -658,7 +661,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                       eyes="down" if s.job_t < 0.65 else "up")
         elif acting and anim != "min" and s.job["anim"] == "knock":
             sp.update(arms="wave" if int(s.job_t * 8) % 2 else "up", eyes="up")
-        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears, glass, prop)
+        key = (tuple(sorted(sp.items())), sway, sweat, zz, heart, carry and id(carry[0]), air, ring, part_key, ears, glass, prop, dust)
         if key == s.key:
             return
         s.key = key
@@ -676,6 +679,12 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
 
         def px(col, row, w, h, fill):
             c.create_rectangle(ox + col * C, oy + row * C, ox + (col + w) * C, oy + (row + h) * C, fill=fill, outline="")
+        if dust >= 0:                                      # пыль из-под лапок в стороны
+            row = 9 - sp["squash"]
+            for side in (-1, 1):
+                col = (2 if side < 0 else 13) + side * (1 + dust)
+                px(col, row - (dust > 1), 1, 1, "#d8cfc4")
+                px(col + side, row, 1, 1, "#bdb3a6")
         if prop:
             kind, frame = prop
             if kind == "launch" and frame < 10:

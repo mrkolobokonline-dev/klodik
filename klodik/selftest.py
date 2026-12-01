@@ -852,6 +852,9 @@ def selftest():
     assert v.panel.winfo_exists() and len(v.rows) >= 4
     v.close()
     assert not v.top.winfo_exists()
+    p.landed_t, p.key = p.clock, None                       # только что приземлился: пыль из-под лапок
+    p.draw()
+    assert any(p.c.itemcget(i, "fill") == "#d8cfc4" for i in p.c.find_all())
     p.thinking, p.think_t = True, None
     run(0.2)
     p.think_t = p.clock - 61
