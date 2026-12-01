@@ -280,11 +280,22 @@ class PetSmart:
         s.stats.poll()
         if s.stats.disk_free is not None and s.stats.disk_free < 20:
             parts.append(f"На диске C осталось всего {s.stats.disk_free:.0f} ГБ.")
+        fixed = [k for k in s.kb if k.get("t") == time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))]
+        if fixed:
+            parts.append(f"Вчера я починил: {', '.join(k['problem'][:30] for k in fixed[:3])}.")
+        if s.triggers:
+            parts.append(f"Жду событий для напоминаний: {len(s.triggers)}.")
         s.say(" ".join(parts), 20, speak=True)
+        if s.on("morning_weather"):
+            s.root.after(21000, lambda: s.weather_rates("weather"))   # погода — следом, отдельным облачком
 
     def smart_tick(s):
         """Раз в 10 секунд: игры, подсказки, смена дня, утренняя сводка."""
         s.track_game(10)
+        from .pet_soul import idle_seconds
+        idle = idle_seconds()
+        s.check_triggers(idle)
+        s.watch_pc(idle)
         if s.day.get("date") != today() and not s.closing:
             s.start_close_day()
         if s.clock > 20 and not getattr(s, "alive_marked", False):
@@ -310,6 +321,29 @@ class PetSmart:
             s.day["upd"] = today()                        # раз в день: нет ли новой версии
             s.day_save()
             s.check_update()
+
+    def watch_pc(s, idle):
+        """Фоновый присмотр (раз в 10 с): зависшие программы; ночью в простое — обновить индекс файлов."""
+        if s.gaming or not s.on("watch"):
+            return
+        now = time.time()
+        if s.clock - getattr(s, "hung_t", 0) > 30:
+            s.hung_t = s.clock
+            from .pet_desk import hung_windows
+            hs = {w["hwnd"]: w for w in hung_windows()}
+            seen = getattr(s, "hung_seen", {})
+            for h, w in hs.items():                         # висит 2 проверки подряд (~30 с) и про неё ещё не говорил
+                if h in seen and now - s.warned.get(f"hung{h}", 0) > 600 and not s.busy and not s.quiet_now():
+                    s.warned[f"hung{h}"] = now
+                    s.emote("doubt", "light")
+                    s.say(f"«{w['title'][:40] or w['proc']}» не отвечает. Скажи «закрой зависшую» — закрою.", 8,
+                          speak=True)
+            s.hung_seen = hs
+        if (idle > 600 and s.prefs.get("index_day") != today() and s.clock > 300
+                and not getattr(s, "indexing", False)):
+            s.prefs["index_day"] = today()
+            s.save()
+            s.index_files(quiet=True)
 
     def smart_command(s, seg):
         """Команды памяти → функция или None."""

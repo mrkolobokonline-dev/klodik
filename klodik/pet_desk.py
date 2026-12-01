@@ -336,6 +336,15 @@ class PetDesk:
                     n += 1
             s.say(f"Вернул окон: {n}." if n else "Потерянных окон не нашёл.", 3, speak=True)
 
+    def move_to_monitor(s, name=""):
+        from . import tools as T
+        try:
+            msg, undo = T.window(name if name not in ("это", "его", "") else "", "next_monitor")
+        except RuntimeError as e:
+            return s.say(str(e).capitalize() + ".", 3)
+        s.push_undo("окно на мониторе", undo)
+        s.say(msg.capitalize() + ".", 3)
+
     def monitor_off(s):
         s.say("Гашу монитор. Двинь мышку — включится.", 2)
         s.root.after(1500, lambda: u32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2))
@@ -571,6 +580,9 @@ class PetDesk:
             return s.show_ports
         if re.search(r"(?:что|какая программа)\s+завис|зависш", seg):
             return s.hung
+        if m := re.search(r"(?:перенеси|перекинь|переставь)\s+(?:окно\s+)?(.*?)\s*на\s+(?:друг|втор|следующ|перв)\w*\s+"
+                          r"(?:монитор|экран)", seg):
+            return lambda n=m[1].strip(): s.move_to_monitor(n)
         if re.search(r"пинг|скорость (?:интернета|связи)", seg):
             return s.ping
         if re.search(r"разбер\w*\s+загрузк|разложи загрузк|наведи порядок в загрузк", seg):
