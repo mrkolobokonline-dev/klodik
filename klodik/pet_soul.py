@@ -288,6 +288,8 @@ class PetSoul:
             box.insert("end", f"{e['d']}  {e['t']}")
         for d in reversed(so["dreams"][-5:]):
             box.insert("end", f"{d['d']}  сон: {d['t']}")
+        if not box.size():
+            box.insert("end", "  Пока пусто. Я пишу сюда сам: что подумал, что приснилось.")
 
         def reset():
             def ok():

@@ -96,7 +96,7 @@ class Bubble:
         s.full, s.thought = text, thought
         s.until, s.opened = now + secs + (len(text) / s.TYPE_CPS if animate else 0), now if animate else 0
         s.w.update_idletasks()
-        s.base, s.labels = (max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23 + (10 if thought else 0)), ()
+        s.base, s.labels = (max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23 + (16 if thought else 0)), ()
         s.frame()
         if animate:
             s.l.config(text="")                             # размер посчитан по полному тексту — теперь печатаем
@@ -113,7 +113,7 @@ class Bubble:
         s.size, s.pos = (bw, bh), None
         s.c.config(width=bw, height=bh)
         s.c.delete("all")
-        foot = 16 if s.thought else 6                       # снизу место под хвостик
+        foot = 22 if s.thought else 6                       # снизу место под хвостик
         device.rrect(s.c, 1, 3, bw - 1, bh - foot, 13, fill=device.BEZEL, outline="")
         device.rrect(s.c, 7, 6, bw - 7, bh - foot - 5, 9, fill=device.LCD, outline="")
         if s.thought:                                       # мысли: два кружочка вместо уголка
@@ -181,8 +181,8 @@ class Bubble:
             s.w.deiconify()
         tail = max(15, min(bw - 15, round(cx - pos[0])))
         if s.thought:
-            s.c.coords(s.tail[0], tail - 6, bh - 17, tail + 6, bh - 7)
-            s.c.coords(s.tail[1], tail - 3, bh - 6, tail + 3, bh - 1)
+            s.c.coords(s.tail[0], tail - 7, bh - 21, tail + 7, bh - 9)
+            s.c.coords(s.tail[1], tail + 2, bh - 8, tail + 9, bh - 1)
         else:
             s.c.coords(s.tail, tail - 5, bh - 8, tail + 5, bh - 8, tail, bh - 1)
 

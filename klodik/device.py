@@ -495,13 +495,35 @@ def segments(parent, options, var, command=None, kind="graphite", cols=None):
     return row
 
 
+class Toggle(tk.Canvas):
+    """Тумблер: дорожка-bezel, ручка-колпачок; включено — дорожка кобальт, ручка справа. Подпись рядом."""
+    def __init__(s, parent, text, var, command=None, kind="graphite"):
+        import tkinter.font as tkfont
+        w = 58 + tkfont.Font(family=UI, size=10).measure(text)
+        super().__init__(parent, width=w, height=30, bg=SHELL[kind][0], highlightthickness=0, cursor="hand2")
+        s.text, s.var, s.command = text, var, command
+        s.bind("<Button-1>", lambda _: s.invoke())
+        s.draw()
+
+    def invoke(s):
+        s.var.set(not s.var.get())
+        s.draw()
+        if s.command:
+            s.command()
+
+    def draw(s):
+        s.delete("all")
+        on = bool(s.var.get())
+        rrect(s, 0, 6, 42, 26, 10, fill=COBALT if on else BEZEL, outline="")
+        x = 30 if on else 12
+        rrect(s, x - 10, 5, x + 10, 27, 8, fill=CAP_SHADOW, outline="")
+        rrect(s, x - 10, 3, x + 10, 24, 8, fill=CAP, outline="")
+        s.create_text(54, 15, text=s.text, anchor="w", fill=CAP if on else DIM, font=(UI, 10))
+
+
 def toggle(parent, text, var, command=None, kind="graphite"):
-    """Тумблер-сегмент: включено — кобальт."""
-    shell, mold, hi, _ = SHELL[kind]
-    b = tk.Checkbutton(parent, text=text, variable=var, indicatoron=False, relief="flat", bd=0, offrelief="flat",
-                       bg=mold, fg="white", selectcolor=COBALT, activebackground=hi, activeforeground="white",
-                       font=(UI, 10), padx=12, pady=5, cursor="hand2", anchor="w", command=command)
-    b.pack(anchor="w", fill="x", pady=2)
+    b = Toggle(parent, text, var, command, kind)
+    b.pack(anchor="w", pady=2)
     return b
 
 
