@@ -111,7 +111,7 @@ class PetSoul:
         threading.Thread(target=go, daemon=True).start()
 
     def show_thought(s, text):
-        s.say(f"( {text} )", 6)
+        s.bubble.show(text, 6, animate=s.prefs.get("anim") != "min", thought=True)   # облачко мыслей
         s.emote(random.choice(["interest", "doubt", "tenderness"]), "light")
         s.write_diary(f"подумал: {text}")
 

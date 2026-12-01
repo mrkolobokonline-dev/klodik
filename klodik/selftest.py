@@ -139,21 +139,21 @@ def selftest():
                          ("start", "https://www.google.com/search?q=%D1%80%D0%B5%D1%86%D0%B5%D0%BF%D1%82%20%D0%B1%D0%BE%D1%80%D1%89%D0%B0"),
                          ("keys", 0xB3, 1)], rec.calls
     p.send("закрой окно")
-    assert "Не нашёл" in p.bubble.l.cget("text")
+    assert "Не нашёл" in p.bubble.full
     # бульдозер: закрывает всё, кроме Claude; свёрнутое — в конце
     rec.calls.clear()
     p.send("закрой все окна")
     settle()
     closed = [c[1] for c in rec.calls if c[0] == "close"]
     assert sorted(closed) == [123, 456] and ("move", 123) in rec.calls and 789 not in closed, rec.calls
-    assert "Закрыл 2 окна" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "Закрыл 2 окна" in p.bubble.full, p.bubble.full
     # напоминания: сохраняются на диск, звенят вовремя, отменяются
     rec.calls.clear()
     p.send("напомни через 1 секунду попить воды")
     assert [r["text"] for r in p.reminders] == ["попить воды", "потом"], p.reminders
     assert "попить воды" in json.dumps(pet_tasks.read_json(pet_tasks.REMINDERS, []), ensure_ascii=False)
     run(1.6)
-    assert p.state == "alarm" and "попить воды" in p.bubble.l.cget("text") and ("beep",) in rec.calls
+    assert p.state == "alarm" and "попить воды" in p.bubble.full and ("beep",) in rec.calls
     p.stop_alarm()
     p.send("напомни завтра в 9 позвонить маме")
     assert any(r["text"] == "позвонить маме" for r in p.reminders), p.reminders
@@ -170,7 +170,7 @@ def selftest():
     p.notes_win.destroy()
     n_asked = len(asked)
     p.send("сколько будет 15 процентов от 3400")
-    assert "= 510" in p.bubble.l.cget("text") and len(asked) == n_asked, p.bubble.l.cget("text")
+    assert "= 510" in p.bubble.full and len(asked) == n_asked, p.bubble.full
     p.send("переведи доброе утро на английский")
     settle()
     assert len(asked) == n_asked + 1 and "английский" in asked[-1] and "доброе утро" in asked[-1], asked[-1]
@@ -183,7 +183,7 @@ def selftest():
     p.send("запомни, что я люблю доту")
     assert [f["fact"] for f in p.memory] == ["люблю доту"], p.memory
     p.send("что ты обо мне знаешь")
-    assert "люблю доту" in p.bubble.l.cget("text")
+    assert "люблю доту" in p.bubble.full
     p.send("забудь что я люблю доту")
     assert not p.memory
     p.send("у меня дома живёт кот")
@@ -224,7 +224,7 @@ def selftest():
     guess = [x for x in p.learner.pending if x["kind"] == "phrase"]
     assert guess and guess[0]["extra"] == {"heard": "громкость в верх", "cmd": "сделай громче"}, p.learner.pending
     p.morning()
-    t = p.bubble.l.cget("text")
+    t = p.bubble.full
     assert "dota2" in t and "понял 1" in t and "выучил" not in t, t      # R3: «понял N, подтверди»
     p.day.pop("learn_offered", None)
     assert p.learn_offer() and p.learn_current and p.learn_win
@@ -255,7 +255,7 @@ def selftest():
     p.learn_reply(r["id"], "yes")
     assert [f["fact"] for f in p.memory] == ["бросил доту, играет в PoE"], p.memory
     p.send("что ты знаешь про доту")
-    assert "бросил доту" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "бросил доту" in p.bubble.full, p.bubble.full
     assert p.propose("fact", "любит кофе", "тест")
     p.learn_ask_voice()
     assert not p.learn_answer("да открой стим") and p.learner.pending   # это команда, а не «да»
@@ -276,7 +276,7 @@ def selftest():
     assert len(p.soul["dreams"]) == n_dreams + 1 and pet_tasks.read_json(pet_soul.SOUL, {})["dreams"][-1]["t"] == "летал на печеньке"
     p.game_t, p.hinted = 4 * 3600, {}
     p.hints()
-    assert "3 часа" in p.bubble.l.cget("text")
+    assert "3 часа" in p.bubble.full
     asked.clear()
     # этап 5: режимы, «точно?», буфер, файлы, папки, печать
     from . import pet_pc
@@ -289,7 +289,7 @@ def selftest():
     assert ("start", "shell:AppsFolder\\X!y") in rec.calls and ("keys", 0xAF, 5) in rec.calls, rec.calls
     rec.calls.clear()
     p.send("выключи комп через 10 минут")
-    assert "Скажи «да»" in p.bubble.l.cget("text") and not rec.calls
+    assert "Скажи «да»" in p.bubble.full and not rec.calls
     p.send("да")
     assert rec.calls == [("shutdown", 600, False)], rec.calls
     p.send("отмени выключение")
@@ -323,17 +323,17 @@ def selftest():
     # большой промпт, этап 1: политика доступа, журнал, «Стоп», откат, корзина
     called = []
     p.gate("format_disk", "отформатировать диск D", lambda: called.append("format"))
-    assert not called and "никогда" in p.bubble.l.cget("text")
+    assert not called and "никогда" in p.bubble.full
     p.gate("registry", "поменять реестр", lambda: called.append("reg"))
     p.send("да")
-    assert not called and "подтверждаю" in p.bubble.l.cget("text")
+    assert not called and "подтверждаю" in p.bubble.full
     p.send("подтверждаю")
     assert called == ["reg"], called
     p.set_level("advisor")
     rec.calls.clear()
     p.send("открой тестапп")
     settle()
-    assert not rec.calls and "Советник" in p.bubble.l.cget("text"), (rec.calls, p.bubble.l.cget("text"))
+    assert not rec.calls and "Советник" in p.bubble.full, (rec.calls, p.bubble.full)
     p.set_level("assistant")
     p.send("сверни блокнот")
     settle()
@@ -342,7 +342,7 @@ def selftest():
     assert ("restore", 456) in rec.calls, rec.calls
     p.plan([{"do": "open", "app": "тестапп"}, {"do": "open", "app": "steam"}])
     p.send("стоп")
-    assert not p.job and not p.jobs and "Стоп" in p.bubble.l.cget("text")
+    assert not p.job and not p.jobs and "Стоп" in p.bubble.full
     jr = policy.read_journal()
     assert any(e["action"] == "minimize" and e["by"] == "текст" for e in jr) and any(e["action"] == "stop" for e in jr), jr[-5:]
     assert any(e["result"] == "запрещено политикой" for e in jr)
@@ -424,7 +424,7 @@ def selftest():
     p.state, p.x, p.y, p.vy, p.timer, p.surface, p.surf = "idle", float(p.L + 400), float(p.B - H), 0.0, 99, None, None
     p.emo.clip, p.emo.queue = None, []
     p.door_trip("cowboy")
-    assert p.door_plan, (p.bubble.l.cget("text"), p.busy, p.surface, p.state, p.thinking, p.job, p.jobs, p.dz)
+    assert p.door_plan, (p.bubble.full, p.busy, p.surface, p.state, p.thinking, p.job, p.jobs, p.dz)
     for _ in range(300):
         run(0.1)
         if not p.door_plan:
@@ -469,7 +469,7 @@ def selftest():
     p.claude = lambda prompt: '{"text": "Ого, привет!", "emotion": "surprise", "intensity": "strong"}'
     p.send("как ты")
     settle()
-    assert "Ого, привет!" in p.bubble.l.cget("text") and p.emo.clip and p.emo.clip["emo"] == "surprise"
+    assert "Ого, привет!" in p.bubble.full and p.emo.clip and p.emo.clip["emo"] == "surprise"
     rec_t = []
     T.get_volume, T.set_volume = (lambda: 50), (lambda v: rec_t.append(("vol", v)))
     T.get_theme, T.set_theme = (lambda: "light"), (lambda m: rec_t.append(("theme", m)))
@@ -481,7 +481,7 @@ def selftest():
         time.sleep(0.01); run(0.02)
         if p.confirm:
             break
-    assert p.confirm and "Выполнить план" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert p.confirm and "Выполнить план" in p.bubble.full, p.bubble.full
     p.send("да")
     for _ in range(200):
         time.sleep(0.01); run(0.02)
@@ -511,7 +511,7 @@ def selftest():
     p.hinted = {}
     p.say("—", 1)
     p.hints()
-    assert "3 часа" not in p.bubble.l.cget("text")
+    assert "3 часа" not in p.bubble.full
     p.llm = lambda system, prompt, tokens=400: "1) узнал 2) починил"
     p.weekly_report(show=False)
     for _ in range(50):
@@ -531,9 +531,9 @@ def selftest():
     p.send("эхо привет")
     for _ in range(200):
         time.sleep(0.02); run(0.02)
-        if "плагин:" in p.bubble.l.cget("text"):
+        if "плагин:" in p.bubble.full:
             break
-    assert "плагин: эхо привет" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "плагин: эхо привет" in p.bubble.full, p.bubble.full
     p.claude = lambda prompt: (asked.append(prompt), "привет")[1]
     p.state = "idle"
     p.recall_window().destroy()
@@ -548,15 +548,15 @@ def selftest():
     p.send("сыграем в камень, ножницы, бумага")
     assert p.game and p.game["kind"] == "rps", p.game
     p.send("камень")
-    assert "У меня" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "У меня" in p.bubble.full, p.bubble.full
     p.send("хватит")
     assert p.game is None
     p.send("угадай число")
     p.game["secret"] = 42
     p.send("пятьдесят")
-    assert "Меньше" in p.bubble.l.cget("text")
+    assert "Меньше" in p.bubble.full
     p.send("42")
-    assert "Угадал" in p.bubble.l.cget("text") and p.game is None
+    assert "Угадал" in p.bubble.full and p.game is None
     p.llm = lambda system, prompt, tokens=400: "ВОПРОС: Столица Франции?\nОТВЕТ: Париж"
     p.send("викторина")
     for _ in range(100):
@@ -564,9 +564,9 @@ def selftest():
         run(0.02)
         if p.game and p.game.get("a"):
             break
-    assert "Франции" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "Франции" in p.bubble.full, p.bubble.full
     p.send("это париж")
-    assert "Правильно" in p.bubble.l.cget("text") and p.game["score"] == 1
+    assert "Правильно" in p.bubble.full and p.game["score"] == 1
     p.send("хватит")
     p.send("лови печеньки")
     run(2.5)
@@ -587,7 +587,7 @@ def selftest():
     assert p.state != "dance"
     p.day["games"] = {"DiabloImmortal": 5400}
     p.send("сколько я сегодня играл")
-    assert "Diablo Immortal" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "Diablo Immortal" in p.bubble.full, p.bubble.full
     win = p.open_settings() or p.settings_win
     assert win.winfo_exists()
     win.destroy()
@@ -598,7 +598,7 @@ def selftest():
     # фото
     p.send("сфоткай")
     settle()
-    assert ("shot",) in rec.calls and "Сохранил" in p.bubble.l.cget("text")
+    assert ("shot",) in rec.calls and "Сохранил" in p.bubble.full
     # друг
     p.send("позови друга")
     assert p.buddy
@@ -630,7 +630,7 @@ def selftest():
     assert not asked, "команды не должны тратить токены"
     p.send("как дела?")
     settle()
-    assert len(asked) == 1 and len(asked[0]) < 400 and "привет" in p.bubble.l.cget("text"), asked
+    assert len(asked) == 1 and len(asked[0]) < 400 and "привет" in p.bubble.full, asked
     # голос: «Клодик» на слух модели — «клади к»
     v = VoiceLogic()
     assert v.final("клади к открой блокнот", 0) == [("voice", "открой блокнот")]
@@ -733,7 +733,7 @@ def selftest():
     p.mood_drift(3600)
     assert p.soul["mood"]["boredom"] < 0.05 and abs(p.soul["mood"]["interest"] - 0.4) < 0.01
     p.send("ты живой?")
-    assert "программа" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "программа" in p.bubble.full, p.bubble.full
     n = len(p.soul["diary"])
     assert p.on_user_text("мне сегодня хреново") == "support"
     p.write_diary("тест")
@@ -746,16 +746,16 @@ def selftest():
     assert p.soul["favorites"]["цвет"] == "зелёный"
     p.soul["dreams"].append({"d": __import__("datetime").date.today().isoformat(), "t": "летал на печеньке"})
     p.send("что тебе снилось")
-    assert "печеньке" in p.bubble.l.cget("text")
+    assert "печеньке" in p.bubble.full
     p.soul["xp"], lvl = 99 * p.soul["level"] + 99, p.soul["level"]
     p.gain(5)
     assert p.soul["level"] == lvl + 1
     p.welcome_back(7 * 3600, ["книжку читал"])
-    assert "Давно не виделись" in p.bubble.l.cget("text") and "книжку" in p.bubble.l.cget("text")
+    assert "Давно не виделись" in p.bubble.full and "книжку" in p.bubble.full
     born = __import__("datetime").date.today().replace(year=__import__("datetime").date.today().year - 1)
     p.soul["born"], p.soul["rituals"] = born.isoformat(), {}
     p.rituals()
-    assert p.carry and p.carry[0] == "cake" and "день рождения" in p.bubble.l.cget("text")
+    assert p.carry and p.carry[0] == "cake" and "день рождения" in p.bubble.full
     p.carry = None
     p.prefs["no_emotions"] = True
     n = len(p.soul["diary"])
@@ -804,7 +804,7 @@ def selftest():
     p.on_battery = False
     pet_desk.power_status, real_ps = (lambda: (False, 40, 50)), pet_desk.power_status
     p.power_tick()
-    assert p.on_battery and p.prefs["anim"] == "min" and "свет" in p.bubble.l.cget("text")
+    assert p.on_battery and p.prefs["anim"] == "min" and "свет" in p.bubble.full
     pet_desk.power_status = lambda: (True, 100, None)
     p.power_tick()
     assert not p.on_battery and p.prefs["anim"] != "min"
@@ -822,7 +822,7 @@ def selftest():
     p.props_tick()
     p.buddy_since = p.clock - 1201
     p.props_tick()
-    assert "Пока" in p.bubble.l.cget("text")
+    assert "Пока" in p.bubble.full
     p.pomodoro(); p.pomodoro(stop=True)
     assert not p.prefs["working"]
     assert isinstance(p.fullscreen_app(), bool)
@@ -855,6 +855,14 @@ def selftest():
     p.landed_t, p.key = p.clock, None                       # только что приземлился: пыль из-под лапок
     p.draw()
     assert any(p.c.itemcget(i, "fill") == "#d8cfc4" for i in p.c.find_all())
+    b = Bubble(root)                                        # облачко печатает по буквам; мысли — хвостик кружочками
+    b.show("Привет, это мысль", 3, thought=True)
+    b.follow(500, 500, 0, 1000)
+    assert len(b.l.cget("text")) < len(b.full) and isinstance(b.tail, list)
+    b.opened -= 1
+    b.follow(500, 500, 0, 1000)
+    assert b.l.cget("text") == b.full
+    b.w.destroy()
     from .anim import dance_pose                            # танцы: робот, вертушка (спиной — без глаз), прыжки
     assert dance_pose("spin", 0.45)["eyes"] == "back" and dance_pose("robot", 0)["arms"] == "out"
     assert dance_pose("classic", 1) == {} and dance_pose("jumps", 1)["arms"] == "up"
@@ -868,7 +876,7 @@ def selftest():
     run(0.2)
     p.think_t = p.clock - 61
     run(0.2)
-    assert not p.thinking and "не ответили" in p.bubble.l.cget("text")
+    assert not p.thinking and "не ответили" in p.bubble.full
     p.thinking = True
     p.on_voice("wake")
     assert not p.thinking
@@ -896,9 +904,9 @@ def selftest():
     p.reminders = p.reminders[:n]
     p.send("заметка про пуджа: хук через деревья")
     p.send("что я записал про пуджа")
-    assert "хук" in p.bubble.l.cget("text"), p.bubble.l.cget("text")
+    assert "хук" in p.bubble.full, p.bubble.full
     p.send("гайд по кракену")
-    assert "не буду выдумывать" in p.bubble.l.cget("text")
+    assert "не буду выдумывать" in p.bubble.full
     p.send("будь ворчуном")
     assert p.persona == "grumpy" and "ворчлив" in p.personality()
     p.send("отвечай подробнее")
@@ -928,9 +936,9 @@ def selftest():
     p.tg_until = 0
     p.alert_on = None
     p.on_alert(False); p.on_alert(True)
-    assert "тревога" in p.bubble.l.cget("text")
+    assert "тревога" in p.bubble.full
     p.on_alert(False)
-    assert "Отбой" in p.bubble.l.cget("text")
+    assert "Отбой" in p.bubble.full
     while not p.tg_out.empty():
         p.tg_out.get_nowait()
     anim0 = p.prefs.get("anim")

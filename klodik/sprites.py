@@ -73,32 +73,44 @@ class Bubble:
         s.l.bind("<Button-1>", lambda _: s.activate())
         s.l.bind("<Button-3>", lambda _: s.activate(secondary=True))
         s.until, s.size, s.pos, s.opened = 0, (0, 0), None, 0
+        s.full, s.thought = "", False
         s.hover = None
         s.primary = s.secondary = None
         s.l.bind("<Enter>", lambda _: setattr(s, "hover", time.monotonic()))
         s.l.bind("<Leave>", lambda _: s.resume())
         s.w.withdraw()
 
-    def show(s, text, secs, image=None, animate=True):
+    TYPE_CPS = 60                                       # скорость «печати» текста, букв в секунду
+
+    def show(s, text, secs, image=None, animate=True, thought=False):
+        """Облачко на экранчике. animate — выскакивает и печатает текст по буквам; thought — облачко мыслей
+        (хвостик кружочками)."""
         from . import device
         s.primary = s.secondary = None
         s.l.config(cursor="")
-        if s.until and s.l.cget("text") == text and s.l.image is image:
+        if s.until and s.full == text and s.l.image is image:
             s.until = time.monotonic() + secs
             return
         s.l.config(text=text, image=image or "")
         s.l.image = image
         now = time.monotonic()
-        s.until, s.opened = now + secs, now if animate else 0
+        s.full, s.thought = text, thought
+        s.until, s.opened = now + secs + (len(text) / s.TYPE_CPS if animate else 0), now if animate else 0
         s.w.update_idletasks()
-        bw, bh = max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23
+        bw, bh = max(110, s.l.winfo_reqwidth() + 20), s.l.winfo_reqheight() + 23 + (10 if thought else 0)
         s.size, s.pos = (bw, bh), None
         s.c.config(width=bw, height=bh)
         s.c.delete("all")
-        device.rrect(s.c, 1, 3, bw - 1, bh - 6, 13, fill=device.BEZEL, outline="")
-        device.rrect(s.c, 7, 6, bw - 7, bh - 11, 9, fill=device.LCD, outline="")
-        s.tail = s.c.create_polygon(0, 0, 0, 0, 0, 0, fill=device.BEZEL, outline="")
+        foot = 16 if thought else 6                         # снизу место под хвостик
+        device.rrect(s.c, 1, 3, bw - 1, bh - foot, 13, fill=device.BEZEL, outline="")
+        device.rrect(s.c, 7, 6, bw - 7, bh - foot - 5, 9, fill=device.LCD, outline="")
+        if thought:                                         # мысли: два кружочка вместо уголка
+            s.tail = [s.c.create_oval(0, 0, 0, 0, fill=device.LCD, outline=device.BEZEL, width=2) for _ in range(2)]
+        else:
+            s.tail = s.c.create_polygon(0, 0, 0, 0, 0, 0, fill=device.BEZEL, outline="")
         s.c.create_window(10, 8, window=s.l, anchor="nw")
+        if animate:
+            s.l.config(text="")                             # размер посчитан по полному тексту — теперь печатаем
 
     def actions(s, primary, secondary=None):
         s.primary, s.secondary = primary, secondary
@@ -129,6 +141,9 @@ class Bubble:
         if s.hover is None and now > s.until:
             return s.hide()
         bw, bh = s.size
+        n = len(s.full) if not s.opened else int((now - s.opened) * s.TYPE_CPS)
+        if s.l.cget("text") != s.full[:n]:
+            s.l.config(text=s.full[:n])
         if s.hover is not None:
             return
         offset = round(6 * max(0, 1 - (now - s.opened) / 0.15) ** 2) if s.opened else 0
@@ -138,7 +153,11 @@ class Bubble:
             s.w.geometry(f"+{pos[0]}+{pos[1]}")
             s.w.deiconify()
         tail = max(15, min(bw - 15, round(cx - pos[0])))
-        s.c.coords(s.tail, tail - 5, bh - 8, tail + 5, bh - 8, tail, bh - 1)
+        if s.thought:
+            s.c.coords(s.tail[0], tail - 6, bh - 17, tail + 6, bh - 7)
+            s.c.coords(s.tail[1], tail - 3, bh - 6, tail + 3, bh - 1)
+        else:
+            s.c.coords(s.tail, tail - 5, bh - 8, tail + 5, bh - 8, tail, bh - 1)
 
 
 class Prop:
