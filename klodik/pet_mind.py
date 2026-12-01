@@ -54,7 +54,7 @@ class PetMind:
         os.replace(tmp, common.STATE)
 
     # --- мозги: Ollama на компе (по умолчанию, бесплатно) → готовые фразы. Claude — только если выбрать руками. ---
-    def think(s, prompt):
+    def think(s, prompt, on_token=None):
         b = s.brain
         if b == "claude":
             return ask_claude(prompt) if claude_exe() else "Claude на этом компе нет — выбери другой мозг (ПКМ → Мозг)."
@@ -67,7 +67,8 @@ class PetMind:
                 return "Мозги (Ollama) не установлены. Скачай с ollama.com — и я начну болтать."
             if pick_model(models):
                 # болтовня — личное (в ней память о тебе), поэтому только локально; ответ — JSON с эмоцией
-                return s.ai.ask(s.personality(), prompt, task="chat", private=True, want_json=True, tokens=220)
+                return s.ai.ask(s.personality(), prompt, task="chat", private=True, want_json=True, tokens=220,
+                                on_token=on_token)
             threading.Thread(target=s.pull_model, daemon=True).start()
             return "Качаю себе мозги (несколько ГБ, один раз). Минут через 5–15 смогу болтать!"
         return random.choice(CANNED)
@@ -316,9 +317,31 @@ class PetMind:
             s.carry = ("mic", s.clock + VoiceLogic.FOLLOW)   # микрофон над головой = можно говорить без «Клодик»
             if s.thinking:
                 return s.say("Погоди, ещё думаю…", 2)
+            if s.rehear(kind, text):                           # не команда — переслушаю точнее (Whisper)
+                return
             s.say(f"«{text}»", 2)
             s.talk_until = s.clock + 12                        # ответ на голос — тоже голосом
             s.send(text, voice=True, allow_chat=kind == "voice")
+
+    def rehear(s, kind, text):
+        """Vosk понял фразу не как команду (свободная речь, просьба агенту) — перераспознаю Whisper'ом: он точнее,
+        но на ~1–2 с дольше, поэтому короткие команды остаются мгновенными. → True, если отдал в Whisper."""
+        from . import whisper
+        audio = getattr(s.listener, "last_audio", b"") if s.listener else b""
+        if (kind != "voice" or not s.on("whisper") or not whisper.ready() or len(audio) < 16000
+                or s.gaming or s.local_command(text, dry=True)):
+            return False
+        s.listener.last_audio = b""
+        s.say(f"«{text}»…", 3)
+
+        def go():
+            heard = ""
+            if whisper.start():
+                heard = whisper.transcribe(whisper.to_wav(audio))
+            heard = re.sub(r"^\W*(?:клодик|клоди|колодик|клад[иы]к)\W*", "", heard, flags=re.I).strip(" .")
+            s.answers.put(("voice_w", heard if len(heard) >= 2 else text))
+        threading.Thread(target=go, daemon=True).start()
+        return True
 
     def set_brain(s, b):
         s.push_undo("мозг", lambda p=s.brain: s.set_brain(p))
@@ -336,11 +359,13 @@ class PetMind:
         s.save()
         s.root.destroy()
 
-    def say(s, text, secs=None, image=None, speak=None):
-        """Облачко; вслух — если speak=True или это ответ в течение 12 с после твоей просьбы (speak=None)."""
+    def say(s, text, secs=None, image=None, speak=None, animate=None):
+        """Облачко; вслух — если speak=True или это ответ в течение 12 с после твоей просьбы (speak=None).
+        animate=False — без печати по буквам (ответ уже показан на лету)."""
         if not text:
             return
-        s.bubble.show(text, secs or max(3, min(25, len(text) / 12)), image, s.prefs.get("anim") != "min")
+        anim = s.prefs.get("anim") != "min" if animate is None else animate
+        s.bubble.show(text, secs or max(3, min(25, len(text) / 12)), image, anim)
         if speak is None:
             speak = s.clock < s.talk_until and len(text) >= 4 and not text.startswith(("«", "Думаю", "Слушаю"))
         # в тихие часы вслух — только ответы на твою просьбу (будильники говорят сами в ring)

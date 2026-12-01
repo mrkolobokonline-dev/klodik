@@ -271,7 +271,11 @@ class PetTalk:
 
         def work():
             try:
-                s.answers.put(("ok", s.claude(prompt)))
+                s.streamed = False
+                if s.claude == s.think:                     # свои мозги — ответ показываю на лету
+                    s.answers.put(("ok", s.think(prompt, on_token=lambda js: s.answers.put(("stream", js)))))
+                else:
+                    s.answers.put(("ok", s.claude(prompt)))
             except Exception as ex:  # любой сбой CLI — показать, а не уронить Клодика
                 s.answers.put(("err", str(ex)))
         threading.Thread(target=work, daemon=True).start()
