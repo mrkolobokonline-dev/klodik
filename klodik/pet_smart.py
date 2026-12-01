@@ -11,6 +11,7 @@ from .voice import *  # noqa: F401,F403
 from .sprites import *  # noqa: F401,F403
 from .pet_tasks import read_json, write_json
 from .tasks import fmt_when
+from .pet_learn import MEMORY_MAX, recall as recall_facts
 
 MEMORY = os.path.join(DATA_DIR, "memory.json")       # факты о тебе
 DAY = os.path.join(DATA_DIR, "day.json")             # что было сегодня: команды, ошибки, игры
@@ -47,6 +48,7 @@ class PetSmart:
         old, s.day = s.day, s.new_day()
         s.day_save()
         s.closing, s.closing_t = True, getattr(s, "clock", 0.0)
+        s.morning_due = True                                # Клодик работал всю ночь — утро всё равно будет
 
         def go():
             try:
@@ -85,8 +87,10 @@ class PetSmart:
         return d["message"]["content"].strip()
 
     # --- память о тебе ---
-    def memory_text(s):
-        return "; ".join(f["fact"] for f in s.memory[-20:])
+    def memory_text(s, topic=None):
+        """Факты для локальной модели: по теме фразы + последние (без темы — последние 20)."""
+        facts = recall_facts(s.memory, topic) if topic else s.memory[-20:]
+        return "; ".join(f["fact"] for f in facts)
 
     def remember(s, fact, quiet=False):
         fact = fact.strip(" .,!")
@@ -94,7 +98,7 @@ class PetSmart:
             return
         if any(match(fact, f["fact"]) > 0.85 for f in s.memory):
             return quiet or s.say("Это я уже помню!", 2)
-        s.memory = (s.memory + [{"fact": fact, "t": time.time()}])[-200:]
+        s.memory = (s.memory + [{"fact": fact, "t": time.time()}])[-MEMORY_MAX:]
         write_json(MEMORY, s.memory)
         if not quiet:
             s.say(f"Запомнил: {fact}", 3)
@@ -125,7 +129,7 @@ class PetSmart:
                 out = s.llm("Ты выделяешь факты о пользователе из его фразы. Отвечай списком, по одному факту в строке, "
                             "от третьего лица («любит Dota 2», «зовут Олег»). Только устойчивые факты: имя, интересы, "
                             "семья, работа, планы, привычки. Если фактов нет — ответь словом «нет».",
-                            f"Фраза пользователя: «{said}»\nУже известно: {s.memory_text() or 'ничего'}", 120)
+                            f"Фраза пользователя: «{said}»\nУже известно: {s.memory_text(said) or 'ничего'}", 120)
             except (OSError, ValueError, KeyError):
                 return
             for line in (out or "").splitlines():

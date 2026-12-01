@@ -61,7 +61,7 @@ class PetTalk:
             return True if dry else (s.stop_all() or True)
         if not dry and getattr(s, "second", None) and s.check_second(text):
             return True
-        if not dry and not s.confirm and re.match(r"^\s*(?:нет|не надо|отстань|не предлагай)", text) and s.reject_hint():
+        if not dry and not s.confirm and not s.learn_current and re.match(r"^\s*(?:нет|не надо|отстань|не предлагай)", text) and s.reject_hint():
             return True                                         # «нет» на подсказку — больше её не предлагаю
         if not dry and (fn := s.brain_command(text.strip(), raw)) and re.match(r"^\s*(?:напиши|сделай|создай)\s+плагин", text):
             return fn() or True                                 # «напиши плагин …» — фраза целиком
@@ -260,7 +260,7 @@ class PetTalk:
         s.thinking, s.state, s.timer = True, "idle", 10**6
         hist = "\n".join(s.history[-4:]) if remember else ""
         prompt = (f"[{time.strftime('%H:%M')}, комп: {s.stats.summary()}]\n"
-                  + (f"Что ты знаешь о хозяине: {s.memory_text()}\n" if remember and s.memory else "")
+                  + (f"Что ты знаешь о хозяине: {s.memory_text(text)}\n" if remember and s.memory else "")
                   + (f"{hist}\n" if hist else "") + f"Пользователь: {text}")
         if remember:
             s.history.append(f"Пользователь: {text}")

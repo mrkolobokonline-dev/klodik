@@ -10,6 +10,7 @@ from .sprites import *  # noqa: F401,F403
 from . import common  # noqa: E402
 from .policy import PKG_DATA  # noqa: E402
 from .pet_fun import PERSONAS  # noqa: E402
+from .pet_learn import recall as recall_facts  # noqa: E402
 
 
 class PetMind:
@@ -76,7 +77,7 @@ class PetMind:
         tpl = open(os.path.join(PKG_DATA, "personality_prompt.md"), encoding="utf-8").read()
         p = s.profile or {}
         f = p.get("forms", {})
-        facts = [m["fact"] for m in s.memory if not (cloud and m.get("private"))][-25:]
+        facts = [] if cloud else [m["fact"] for m in recall_facts(s.memory, getattr(s, "last_text", ""), k=15, recent=10)]
         rules = [r["text"] for r in getattr(s, "rules", [])][-10:]
         out = (tpl.replace("{имя}", p.get("name") or "владельца")
                .replace("{падежи}", f"обращение «{f.get('vocative', '')}», родительный «{f.get('genitive', '')}», "
