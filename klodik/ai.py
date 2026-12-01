@@ -7,13 +7,13 @@ import base64
 import hashlib
 
 from .common import *  # noqa: F401,F403
-from .brain import ollama_call, ollama_models, pick_model
+from .brain import ollama_call, ollama_models, pick_model, OLLAMA
 from .voice import log_error
 
 CACHE = os.path.join(DATA_DIR, "ai_cache.json")
 USAGE = os.path.join(DATA_DIR, "ai_usage.json")
 LIMIT_MIN, LIMIT_DAY = 8, 200                   # бесплатный тариф Gemini: держим запас под его лимиты
-CTX, KEEP = 8192, "30m"                         # одно окно на всё; полчаса держим модель готовой
+CTX, KEEP = 8192, "5m"                          # одно окно на всё; 5 минут держим модель готовой, потом видеопамять свободна
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 
 
@@ -119,7 +119,9 @@ class AI:
                 pass
         threading.Thread(target=go, daemon=True).start()
 
-    def ollama(s, system, prompt, want_json, tokens, smart=True, image=None, ctx=None, agent=False, temp=0.7):
+    def ollama(s, system, prompt, want_json, tokens, smart=True, image=None, ctx=None, agent=False, temp=0.7,
+               on_token=None):
+        """on_token(весь_текст_пока) — потоковый ответ: облачко показывает слова, пока модель их пишет."""
         models = ollama_models()
         if models is None:
             raise RuntimeError("Ollama не запущена")
@@ -133,17 +135,22 @@ class AI:
         if ctx and ctx > o.get("num_ctx", 0):
             o["num_ctx"] = ctx
         t0 = time.time()
-        d = ollama_call("/api/chat", {"model": model, "stream": False, "keep_alive": keep,
-                                      **({"format": "json"} if want_json else {}),
-                                      **({"think": False} if model.startswith("qwen3") else {}),   # без «размышлений» — быстрее
-                                      "options": {"num_predict": tokens, "temperature": temp, **o},
-                                      "messages": [{"role": "system", "content": system}, msg]}, 300)
+        body = {"model": model, "stream": bool(on_token), "keep_alive": keep,
+                **({"format": "json"} if want_json else {}),
+                **({"think": False} if model.startswith("qwen3") else {}),   # без «размышлений» — быстрее
+                "options": {"num_predict": tokens, "temperature": temp, **o},
+                "messages": [{"role": "system", "content": system}, msg]}
+        if on_token:
+            text = stream_chat(body, on_token)
+        else:
+            text = ollama_call("/api/chat", body, 300)["message"]["content"]
         if smart and not image and not agent and not s.gaming() and time.time() - t0 > 20:
             s.slow_until = time.time() + 600
             log_error(f"Ollama {model} ответила за {time.time() - t0:.0f} с — 10 минут болтаю быстрой моделью")
-        return d["message"]["content"].strip()
+        return text.strip()
 
-    def ask(s, system, prompt, task="chat", private=True, want_json=False, tokens=400, image=None, ctx=None):
+    def ask(s, system, prompt, task="chat", private=True, want_json=False, tokens=400, image=None, ctx=None,
+            on_token=None):
         """Главный вход. private=True — только локально (личное, память, буфер, файлы, картинки).
         task: chat / plan / code / summarize / explain — для сложного (и не личного) пробуем Gemini."""
         cloud_ok = (not private and image is None and task in ("plan", "code", "summarize", "explain", "chat")
@@ -163,7 +170,7 @@ class AI:
                 log_error(f"Gemini: {e} — переключаюсь на Ollama")
         if ans is None:
             ans = s.ollama(system, prompt, want_json, tokens, smart=task != "fast" and time.time() > s.slow_until, image=image, ctx=ctx,
-                             agent=task == "agent")   # умная — на видеокарте быстро
+                             agent=task == "agent", on_token=on_token)   # умная — на видеокарте быстро
             s.where = "local"
         if task not in ("chat", "agent"):
             s.cache[key] = {"t": time.time(), "a": ans, "w": s.where}
@@ -173,6 +180,40 @@ class AI:
             except OSError:
                 pass
         return ans
+
+
+def stream_chat(body, on_token, every=0.12):
+    """Ответ Ollama кусочками: on_token(текст_пока) не чаще раза в every с. → весь текст."""
+    req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    text, last = "", 0.0
+    with urllib.request.urlopen(req, timeout=300) as r:
+        for line in r:
+            if not line.strip():
+                continue
+            d = json.loads(line)
+            text += d.get("message", {}).get("content", "")
+            if time.time() - last > every or d.get("done"):
+                last = time.time()
+                try:
+                    on_token(text)
+                except Exception:  # показ не должен ронять ответ
+                    pass
+            if d.get("done"):
+                break
+    return text
+
+
+def partial_text(js):
+    """Из недописанного JSON {"text": "Привет, ка… — достать то, что уже есть в поле text (для показа на лету)."""
+    m = re.search(r'"text"\s*:\s*"((?:[^"\\]|\\.)*)', js or "")
+    if not m:
+        return ""
+    raw = m[1].rstrip("\\")
+    try:
+        return json.loads(f'"{raw}"')
+    except ValueError:
+        return raw.replace("\\n", "\n")
 
 
 def parse_json(text):

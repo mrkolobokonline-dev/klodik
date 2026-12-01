@@ -453,7 +453,7 @@ def selftest():
     a = AI(gaming=lambda: game[0])
     ai_mod.env = lambda: {"GEMINI_API_KEY": "k", "OLLAMA_MODEL_FAST": "qwen2.5:3b", "OLLAMA_MODEL_SMART": "qwen2.5:7b"}
     have = ["qwen2.5:3b", "qwen2.5:7b", "qwen3:8b"]
-    assert a.pick(have) == a.pick(have, agent=True) == "qwen3:8b" and a.opts() == ({"num_ctx": 8192}, "30m")
+    assert a.pick(have) == a.pick(have, agent=True) == "qwen3:8b" and a.opts() == ({"num_ctx": 8192}, "5m")
     game[0] = True                                                  # игра: лёгкая модель на процессоре, сразу выгрузить
     assert a.pick(have) == "qwen2.5:3b" and a.opts() == ({"num_ctx": 8192, "num_gpu": 0}, 0)
     game[0] = False
@@ -704,6 +704,63 @@ def selftest():
     if p.state == "alarm":
         p.stop_alarm()
     p.smart_tick()                                                 # фоновый присмотр и события не падают
+    # раунд 2: потоковый ответ, зрение, размеры папок, бэкап, «не то», доклад о ПК, рабочее место, почта, Whisper
+    from .ai import partial_text
+    assert partial_text('{"text": "Привет, \\"друг\\" ка') == 'Привет, "друг" ка' and partial_text('{"emo') == ""
+    from . import look
+    assert look.model_size(491, 437) == (1036, 924)
+    sub = os.path.join(tmpd, "sz")
+    os.makedirs(os.path.join(sub, "in"))
+    open(os.path.join(sub, "in", "f.bin"), "wb").write(b"x" * 5000)
+    assert AG.dir_size(sub) == 5000
+    from . import backup as B
+    dst = os.path.join(tmpd, "copy")
+    os.makedirs(dst)
+    assert B.resolve_dst(dst) == os.path.abspath(dst) and B.resolve_src(sub) == os.path.abspath(sub)
+    ok, msg = B.run({"src": sub, "dst": dst})
+    assert ok and os.path.getsize(os.path.join(dst, "KlodikBackup", "sz", "in", "f.bin")) == 5000, msg
+    os.remove(os.path.join(sub, "in", "f.bin"))
+    B.run({"src": sub, "dst": dst})                                # удалил в оригинале — в копии осталось
+    assert os.path.exists(os.path.join(dst, "KlodikBackup", "sz", "in", "f.bin"))
+    p.last_plan = {"text": "почисти комп", "steps": [{"tool": "clean_temp", "args": {}}], "error": "", "t": time.time()}
+    p.send("не то")
+    assert p.kb[-1].get("bad") and p.kb[-1]["problem"] == "почисти комп" and p.last_plan is None
+    p.fixes_report()
+    assert "не то" in p.bubble.full
+    p.pc_report_ready(json.dumps({"found": ["на диске D меньше 10% места"], "show": True}))
+    assert p.confirm and "Разобраться" in p.bubble.full, p.bubble.full
+    p.send("нет")
+    p.pc_report_ready(json.dumps({"found": [], "show": False}))
+    from . import workspace as WS
+    old = (WS.NOW, WS.PREV)
+    WS.NOW, WS.PREV = os.path.join(tmpd, "ws_now.json"), os.path.join(tmpd, "ws_prev.json")
+    json.dump({"apps": [{"exe": sys.executable, "title": "Python"}], "folders": [sub]}, open(WS.NOW, "w"))
+    WS.rotate()
+    assert os.path.exists(WS.PREV) and not os.path.exists(WS.NOW)
+    w_apps, w_folders = WS.missing({"apps": [], "folders": []})
+    assert w_apps[0]["exe"] == sys.executable and w_folders == [sub]
+    assert WS.missing({"apps": [{"exe": sys.executable}], "folders": [sub]}) == ([], [])
+    WS.NOW, WS.PREV = old
+    from . import mail
+    ics = ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261201T090000\r\nSUMMARY:Созвон\r\nEND:VEVENT\r\n"
+           "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261124\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:Спортзал\r\nEND:VEVENT\r\n"
+           "BEGIN:VEVENT\r\nDTSTART:20261201T120000\r\nSTATUS:CANCELLED\r\nSUMMARY:Отменено\r\nEND:VEVENT\r\nEND:VCALENDAR")
+    import datetime as _dt
+    ev = mail.events(ics, _dt.date(2026, 12, 1))
+    assert [n for _, n in ev] == ["Спортзал", "Созвон"], ev
+    assert mail.events(ics, _dt.date(2026, 12, 2)) == []
+    ai_mod_env = mail.env
+    mail.env = lambda: {}
+    try:
+        mail.unread()
+        raise AssertionError("почта без ключей")
+    except RuntimeError as e:
+        assert "пароль приложения" in str(e)
+    mail.env = ai_mod_env
+    assert p.decide(T.tool_action("send_mail", {})) == "ask"
+    assert p.rehear("voice", "открой стим") is False                 # команда — без Whisper, сразу
+    from . import deps
+    assert isinstance(deps.missing(), list)
     shutil.rmtree(tmpd, ignore_errors=True)
     p.hinted, p.game_t, p.prefs["rejected"] = {}, 4 * 3600, []
     p.hints()

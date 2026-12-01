@@ -399,6 +399,8 @@ class Listener:
     Сразу слушает маленькой моделью (грузится за секунду), большую подгружает в фоне (~2 мин) и подменяет на лету.
     Глохнет, пока Клодик сам говорит (muted) и пока ты в звонке Discord/Telegram. Правый Ctrl — говорить без имени.
     calib=True — режим подстройки: все фразы отдаются как есть событием «calib»."""
+    last_audio = b""                                      # звук последней фразы (16 кГц, 16 бит) — для Whisper
+
     def __init__(s, out, muted=lambda: False):
         s.out, s.muted, s.stop_ev, s.calib = out, muted, threading.Event(), False
         s.rec, s.big_rec, s.wake_rec = None, None, None
@@ -455,6 +457,7 @@ class Listener:
             threading.Thread(target=s.load_big, args=(vosk,), daemon=True).start()
         logic, q = VoiceLogic(), queue.Queue()
         ptt, buf, deaf, call, next_call = False, [], False, False, 0.0
+        utt = bytearray()                                 # звук текущей фразы (для Whisper), не больше ~20 с
         try:
             with sd.RawInputStream(samplerate=16000, blocksize=2000, dtype="int16", channels=1,
                                    callback=lambda data, frames, t, status: q.put(bytes(data))):
@@ -488,6 +491,7 @@ class Listener:
                     ev = logic.tick(now)
                     if down and not ptt:                      # нажал правый Ctrl
                         ptt, buf = True, []
+                        utt.clear()
                         s.rec.Reset()
                         if s.wake_rec:
                             s.wake_rec.Reset()
@@ -507,7 +511,12 @@ class Listener:
                             if not logic.soft:
                                 ev += logic.partial("клодик", now)   # «Слушаю!» сразу, пока договариваешь
                     if data is not None:
+                        utt.extend(data)
+                        del utt[:-640000]                     # 20 с × 16000 × 2 байта
                         if s.rec.AcceptWaveform(data):
+                            if not ptt:
+                                s.last_audio = bytes(utt)
+                                utt.clear()
                             res = json.loads(s.rec.Result())
                             text = res.get("text", "").strip()
                             if s.calib:
@@ -538,6 +547,8 @@ class Listener:
                                 ev += logic.partial(part, now)
                     if ptt and not down:                      # отпустил — всё сказанное и есть команда
                         ptt = False
+                        s.last_audio = bytes(utt)
+                        utt.clear()
                         words = " ".join(buf + [json.loads(s.rec.FinalResult()).get("text", "")]).split()
                         text = " ".join(words[wake_len(words):])
                         ev.append(("voice", text) if text else ("voice_timeout",))

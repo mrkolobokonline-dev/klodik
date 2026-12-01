@@ -62,4 +62,4 @@
 
 ## Для разработки
 
-Код — `pet.pyw` и пакет `klodik/` (Python 3 + tkinter). Проверка: `python pet.pyw --selftest`. Сборка: PyInstaller (`--onefile --noconsole`, с `klodik/data`).
+Код — `pet.pyw` и пакет `klodik/` (Python 3 + tkinter). Проверка: `python pet.pyw --selftest`. Сборка: PyInstaller (`--onefile --noconsole`, с `klodik/data`, `--paths vendor --collect-submodules comtypes --hidden-import pycaw --hidden-import pypdf --hidden-import psutil` — иначе в exe нет звука, кликов и PDF). Без exe Клодик сам доставляет эти библиотеки в `vendor/` и модель поиска `embeddinggemma` в Ollama (`klodik/deps.py`).

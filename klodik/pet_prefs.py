@@ -16,6 +16,7 @@ FEATURES = {
     "telegram": ("Telegram: управление с телефона (только твой ID)", True), "alerts": ("Воздушные тревоги (Киев)", True),
     "morning_weather": ("Погода после утренней сводки", True),
     "watch": ("Присмотр за ПК: зависшие программы, индекс файлов ночью", True),
+    "whisper": ("Точнее слышать свободную речь (Whisper, на процессоре)", True),
 }
 BACKUP_DIR = os.path.join(DATA_DIR, "backup")
 BACKUP_FILES = ("state.json", "memory.json", "learned.json", "reminders.json", "notes.json", "modes.json", "diary.json",

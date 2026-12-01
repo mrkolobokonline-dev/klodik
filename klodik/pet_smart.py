@@ -288,6 +288,9 @@ class PetSmart:
         s.say(" ".join(parts), 20, speak=True)
         if s.on("morning_weather"):
             s.root.after(21000, lambda: s.weather_rates("weather"))   # погода — следом, отдельным облачком
+        from .mail import env as mail_env
+        if mail_env().get("GCAL_ICS_URL"):
+            s.root.after(30000, lambda: s.calendar_say(0))           # и что сегодня в календаре
 
     def smart_tick(s):
         """Раз в 10 секунд: игры, подсказки, смена дня, утренняя сводка."""
@@ -303,6 +306,13 @@ class PetSmart:
             from .update import mark_alive
             mark_alive()                                   # «новая версия запустилась» — откат не нужен
             s.daily_backup()
+
+            def deps():                                    # свои детали: PDF, звук, клики, поиск по смыслу
+                from .deps import ensure
+                got = ensure(log_error)
+                if got:
+                    log_error(f"доставил сам: {', '.join(got)}")
+            threading.Thread(target=deps, daemon=True).start()
         if (s.clock > 300 and time.time() - s.prefs.get("weekly_last", time.time() - 6 * 86400) > 7 * 86400
                 and not s.quiet_now() and not s.gaming and s.on("diary")):
             s.prefs["weekly_last"] = time.time()          # раз в неделю: что узнал, что починил, что предлагаю
@@ -324,6 +334,13 @@ class PetSmart:
 
     def watch_pc(s, idle):
         """Фоновый присмотр (раз в 10 с): зависшие программы; ночью в простое — обновить индекс файлов."""
+        if not getattr(s, "ws_rotated", False):
+            s.ws_rotated = True
+            from . import workspace
+            workspace.rotate()                              # снимок прошлой сессии — «как было до перезагрузки»
+        if s.clock - getattr(s, "ws_t", -10**9) > 300 and s.clock > 60:
+            s.ws_t = s.clock
+            s.ws_snapshot()
         if s.gaming or not s.on("watch"):
             return
         now = time.time()
@@ -339,11 +356,60 @@ class PetSmart:
                     s.say(f"«{w['title'][:40] or w['proc']}» не отвечает. Скажи «закрой зависшую» — закрою.", 8,
                           speak=True)
             s.hung_seen = hs
+        if (s.prefs.get("report_day") != today() and s.clock > 900 and idle < 60 and time.localtime().tm_hour >= 10
+                and not s.busy and not s.thinking and not s.quiet_now() and not getattr(s, "reporting", False)):
+            s.prefs["report_day"] = today()                 # раз в день, когда владелец за компом, — доклад о ПК
+            s.save()
+            s.pc_report(show=False)
+        if idle > 120 and s.clock > 120 and s.clock - getattr(s, "backup_t", -10**9) > 1800:
+            s.backup_t = s.clock                            # бэкапы, которым больше суток, — пока владелец отошёл
+            s.backup_now(quiet=True, due_only=True)
         if (idle > 600 and s.prefs.get("index_day") != today() and s.clock > 300
                 and not getattr(s, "indexing", False)):
             s.prefs["index_day"] = today()
             s.save()
             s.index_files(quiet=True)
+
+    def ws_snapshot(s):
+        def go():
+            from . import workspace
+            try:
+                workspace.save(workspace.snapshot())
+            except Exception as e:  # снимок не должен ронять Клодика
+                log_error(f"рабочее место: {e}")
+        threading.Thread(target=go, daemon=True).start()
+
+    def ws_restore(s):
+        """«Восстанови рабочее место»: показать, чего не хватает, и открыть после «да»."""
+        from . import workspace
+
+        def go():
+            apps, folders = workspace.missing(workspace.snapshot())
+            s.answers.put(("ws_restore", json.dumps({"apps": apps, "folders": folders}, ensure_ascii=False)))
+        threading.Thread(target=go, daemon=True).start()
+
+    def ws_restore_ready(s, payload):
+        d = json.loads(payload)
+        apps, folders = d["apps"][:12], d["folders"][:8]
+        if not apps and not folders:
+            return s.say("Всё, что было открыто, и так открыто.", 3, speak=True)
+        names = [a["title"][:28] or os.path.basename(a["exe"]) for a in apps] + [os.path.basename(f) or f for f in folders]
+        s.say("Было открыто, а сейчас нет:\n" + "\n".join(f"• {n}" for n in names), 12)
+
+        def do():
+            for a in apps:
+                try:
+                    os.startfile(a["exe"])
+                except OSError:
+                    pass
+            for f in folders:
+                try:
+                    os.startfile(f)
+                except OSError:
+                    pass
+            s.log("restore_workspace", f"{len(apps)} программ, {len(folders)} папок", "открыл")
+            s.say(f"Открыл {len(apps)} программ и {len(folders)} папок.", 4, speak=True)
+        s.ask_confirm("Открыть всё это?", do)
 
     def smart_command(s, seg):
         """Команды памяти → функция или None."""
@@ -354,6 +420,8 @@ class PetSmart:
                 return lambda w=m[1]: s.forget_fact(w)
         if (m := re.match(r"^запомни,?\s+(?:что\s+)?(.+)", seg)) and ABOUT_ME.search(m[1]):
             return lambda f=m[1]: s.remember(re.sub(r"^я\s+", "", f))
+        if re.search(r"восстанови (?:моё |мое )?рабоче\w* мест|открой (?:всё|все) как было|верни (?:мои )?программы", seg):
+            return s.ws_restore
         if re.search(r"(?:итоги|дневник)\s+(?:дня|за день)|как прош[её]л день", seg):
             return s.show_diary
         if re.search(r"утренн\w+ сводк|что сегодня|сводка", seg):

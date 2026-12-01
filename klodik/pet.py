@@ -22,7 +22,7 @@ from .looks import hourglass, paint2, particles
 from .pet_scenes import PetScenes
 from .pet_brain import PetBrain
 from .anim import EMO, Emotions, micro, trick, dance_pose
-from .ai import AI, parse_json
+from .ai import AI, parse_json, partial_text
 from .pet_soul import PetSoul
 from .pet_desk import PetDesk
 from .pet_play import PetPlay
@@ -301,6 +301,19 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
             elif kind == "agent_step":                    # агент смотрит в компьютер — показываю, что именно
                 if s.thinking:
                     s.say(text, 6)
+            elif kind == "stream":                        # ответ пишется — показываю, что уже есть
+                part = partial_text(text)
+                if s.thinking and len(part) > 3:
+                    s.streamed = True
+                    s.bubble.show(part.replace("**", "") + " ▍", 30, None, False)
+            elif kind == "ws_restore":
+                s.ws_restore_ready(text)
+            elif kind == "voice_w":                       # Whisper переслушал фразу — дальше как обычный голос
+                s.say(f"«{text}»", 2)
+                s.talk_until = s.clock + 12
+                s.send(text, voice=True, allow_chat=True)
+            elif kind == "pc_report":                     # осмотр ПК готов — показать и спросить «починить?»
+                s.pc_report_ready(text)
             elif kind == "plan_retry":                    # проверка: ошибка осталась — ещё попытка
                 r = json.loads(text)
                 s.plan_task(r["text"], r["note"], r["tries"])
@@ -361,7 +374,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
                     say = text.replace("**", "")
                     s.history.append(f"Клодик: {say}")
                     s.mood_add(2)
-                    s.say(("☁ " if s.ai.where == "cloud" else "") + say, speak=True)   # значок «облако»
+                    s.say(("☁ " if s.ai.where == "cloud" else "") + say, speak=True,   # значок «облако»
+                          animate=False if getattr(s, "streamed", False) else None)
                     emo = d.get("emotion") if d.get("emotion") in s.emo_names else "joy"
                     s.emote(emo, d.get("intensity") if d.get("intensity") in ("light", "medium", "strong") else "light")
                     s.state, s.timer = "idle", 1.0

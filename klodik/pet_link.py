@@ -64,8 +64,8 @@ class PetLink:
             s.root.after(6000, s.whats_new)
 
     # ---------- Telegram ----------
-    def say(s, text, secs=None, image=None, speak=None):
-        super().say(text, secs, image, speak)
+    def say(s, text, secs=None, image=None, speak=None, animate=None):
+        super().say(text, secs, image, speak, animate)
         if text and s.clock < getattr(s, "tg_until", 0) and not text.startswith(("Думаю", "Слушаю")):
             s.tg_out.put(("text", text))                  # ответ на команду с телефона — туда же
 

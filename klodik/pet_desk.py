@@ -215,10 +215,36 @@ class PetDesk:
 
     # ---------- командная палитра Alt+Space ----------
     def palette_tick(s):
-        down = bool(u32.GetAsyncKeyState(0x12) & 0x8000) and bool(u32.GetAsyncKeyState(0x20) & 0x8000)
+        key = lambda vk: bool(u32.GetAsyncKeyState(vk) & 0x8000)   # noqa: E731
+        ctrl = key(0x11)
+        down = key(0x12) and key(0x20) and not ctrl         # Alt+Space — строка команд
         if down and not s.alt_space and not s.gaming:
             s.open_input()
         s.alt_space = down
+        shot = ctrl and key(0x12) and key(0x20)             # Ctrl+Alt+Space — «что на экране?»
+        if shot and not getattr(s, "screen_key", False) and not s.gaming:
+            s.screen_explain()
+        s.screen_key = shot
+
+    def screen_explain(s, question=""):
+        """Объяснить окно, с которым работает владелец (Roblox Studio — по-своему). Всё локально."""
+        if s.thinking:
+            return
+        from .uia import target_window
+        from . import look
+        win = target_window()
+        s.thinking = True
+        s.say("Смотрю на " + (f"«{win['title'][:30]}»" if win else "экран") + "…", 3)
+
+        def go():
+            try:
+                out = look.explain_screen(s.ai, win, question)
+            except (OSError, ValueError, KeyError, RuntimeError) as e:
+                out = f"Не смог разглядеть: {str(e)[:80]}. Скопируй текст (Ctrl+C) и скажи «что за ошибка»."
+            s.answers.put(("clip_say", out))
+            if win and look.is_roblox(win):
+                s.kb_add_error("Roblox Studio: ошибка со скрина", out[:300])
+        threading.Thread(target=go, daemon=True).start()
 
     # ---------- тайм-трекер программ ----------
     def track_tick(s, secs):
@@ -280,6 +306,8 @@ class PetDesk:
         except tk.TclError:
             text = ""
         looks_err = re.search(r"error|exception|traceback|ошибк|failed|не удалось|denied|0x[0-9a-f]{6,}", text, re.I)
+        if not looks_err:                                   # в буфере не ошибка — читаю окно (Roblox Studio — по-своему)
+            return s.screen_explain("что за ошибка и как исправить?")
         s.thinking = True
         sys_p = ("Ты Клодик, помощник по компьютеру. По-русски, простыми словами: что это за ошибка (1–2 фразы) и решение "
                  "в 3–5 коротких пронумерованных шагах. Если не уверен — так и скажи. Не выдумывай.")
@@ -489,6 +517,7 @@ class PetDesk:
             s.say(f"Похоже, свет отключили — работаем от батареи{left}. Сохрани работу и закрой тяжёлое; "
                   "я перешёл в экономный режим.", 10, speak=True)
             s.log("power_outage", "питание от батареи", "экономный режим")
+            s.ws_snapshot()                                 # запомнить рабочее место, пока свет не погас совсем
         elif ac and s.on_battery:
             s.on_battery = False
             s.prefs["anim"] = getattr(s, "saved_anim", "max")
@@ -564,6 +593,9 @@ class PetDesk:
             return lambda: s.weather_rates("rates")
         if re.search(r"что (?:это )?за ошибк|объясни ошибк|разбери ошибк", seg):
             return s.explain_error
+        if re.search(r"что (?:у меня )?на экране|что (?:тут|здесь) (?:написано|происходит)|посмотри на (?:экран|окно)|"
+                     r"объясни (?:экран|окно)", seg):
+            return s.screen_explain
         if re.search(r"разложи окна|окна по сетке|раскидай окна", seg):
             return s.arrange
         if re.search(r"(?:увеличь|разверни)\s+окно", seg):
