@@ -13,6 +13,7 @@ from .voice import log_error
 CACHE = os.path.join(DATA_DIR, "ai_cache.json")
 USAGE = os.path.join(DATA_DIR, "ai_usage.json")
 LIMIT_MIN, LIMIT_DAY = 8, 200                   # бесплатный тариф Gemini: держим запас под его лимиты
+CTX, KEEP = 8192, "30m"                         # одно окно на всё; полчаса держим модель готовой
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 
 
@@ -22,7 +23,8 @@ def env():
 
 
 class AI:
-    def __init__(s, local_only=lambda: False):
+    def __init__(s, local_only=lambda: False, gaming=lambda: False):
+        s.gaming, s.warmed = gaming, 0.0         # идёт полноэкранная игра — видеокарту не трогаем
         s.local_only = local_only                  # режим «только локально» из меню
         s.where = "local"                          # что ответило последним: cloud/local — для значка
         try:
@@ -69,29 +71,74 @@ class AI:
             d = json.load(r)
         return d["candidates"][0]["content"]["parts"][0]["text"].strip()
 
-    def ollama(s, system, prompt, want_json, tokens, smart=True, image=None, ctx=None, agent=False):
+    def pick(s, models, smart=True, image=False, agent=False):
+        """Одна модель на болтовню и агента (qwen3, если есть): две по очереди не влезают в 8 ГБ и меняются по 4–7 с.
+        В игре — лёгкая (её гоняем на процессоре)."""
         e = env()
+        q3 = next((m for m in models if m.startswith("qwen3")), None)
+        if image:
+            want = e.get("OLLAMA_MODEL_VISION")
+        elif agent:
+            want = e.get("OLLAMA_MODEL_AGENT") or q3 or e.get("OLLAMA_MODEL_SMART")
+        elif s.gaming() or not smart:
+            want = e.get("OLLAMA_MODEL_FAST")
+        else:
+            want = e.get("OLLAMA_MODEL_MAIN") or q3 or e.get("OLLAMA_MODEL_SMART")
+        return want if want and any(m.startswith(want) for m in models) else pick_model(models)
+
+    def opts(s, image=False):
+        """Одинаковые настройки для всех текстовых запросов: другой num_ctx заставил бы Ollama перезагрузить модель.
+        В игре — на процессоре и сразу выгружаем: видеокарта игре."""
+        game = s.gaming()
+        o = {} if image else {"num_ctx": CTX}
+        return ({**o, "num_gpu": 0} if game else o), (0 if game else KEEP)
+
+    def warm(s):
+        """Позвали или открыли окно — заранее грузим модель в видеокарту, пока владелец говорит."""
+        if s.gaming() or time.time() - s.warmed < 60:
+            return
+        s.warmed = time.time()
+
+        def go():
+            try:
+                models = ollama_models()
+                if models:
+                    o, keep = s.opts()
+                    ollama_call("/api/generate", {"model": s.pick(models), "keep_alive": keep, "options": o}, 120)
+            except (OSError, ValueError, KeyError):
+                pass
+        threading.Thread(target=go, daemon=True).start()
+
+    def unload(s):
+        """Началась игра — освобождаем видеопамять сразу, не ждём."""
+        def go():
+            try:
+                for m in json.load(urllib.request.urlopen(OLLAMA + "/api/ps", timeout=5)).get("models", []):
+                    ollama_call("/api/generate", {"model": m["name"], "keep_alive": 0}, 30)
+            except (OSError, ValueError, KeyError):
+                pass
+        threading.Thread(target=go, daemon=True).start()
+
+    def ollama(s, system, prompt, want_json, tokens, smart=True, image=None, ctx=None, agent=False, temp=0.7):
         models = ollama_models()
         if models is None:
             raise RuntimeError("Ollama не запущена")
-        key = "OLLAMA_MODEL_VISION" if image else ("OLLAMA_MODEL_SMART" if smart else "OLLAMA_MODEL_FAST")
-        want = e.get(key)
-        if agent:                                  # агенту — самая толковая из установленных (qwen3 лучше с инструментами)
-            want = e.get("OLLAMA_MODEL_AGENT") or next((m for m in models if m.startswith("qwen3")), None) or \
-                e.get("OLLAMA_MODEL_SMART")
-        model = want if want and any(m.startswith(want) for m in models) else pick_model(models)
+        model = s.pick(models, smart, bool(image), agent)
         if not model:
             raise RuntimeError("нет моделей Ollama")
         msg = {"role": "user", "content": prompt}
         if image:
             msg["images"] = [base64.b64encode(open(image, "rb").read()).decode()]
+        o, keep = s.opts(bool(image))
+        if ctx and ctx > o.get("num_ctx", 0):
+            o["num_ctx"] = ctx
         t0 = time.time()
-        d = ollama_call("/api/chat", {"model": model, "stream": False, "keep_alive": "10m",
+        d = ollama_call("/api/chat", {"model": model, "stream": False, "keep_alive": keep,
                                       **({"format": "json"} if want_json else {}),
                                       **({"think": False} if model.startswith("qwen3") else {}),   # без «размышлений» — быстрее
-                                      "options": {"num_predict": tokens, "temperature": 0.7, **({"num_ctx": ctx} if ctx else {})},
+                                      "options": {"num_predict": tokens, "temperature": temp, **o},
                                       "messages": [{"role": "system", "content": system}, msg]}, 300)
-        if smart and not image and not agent and time.time() - t0 > 20:
+        if smart and not image and not agent and not s.gaming() and time.time() - t0 > 20:
             s.slow_until = time.time() + 600
             log_error(f"Ollama {model} ответила за {time.time() - t0:.0f} с — 10 минут болтаю быстрой моделью")
         return d["message"]["content"].strip()

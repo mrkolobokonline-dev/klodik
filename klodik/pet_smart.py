@@ -76,15 +76,10 @@ class PetSmart:
     def llm(s, system, prompt, tokens=400):
         if s.brain != "ollama":
             return None
-        models = ollama_models()
-        model = pick_model(models) if models else None
-        if not model:
+        try:                                               # та же модель и настройки, что у болтовни — без перезагрузок
+            return s.ai.ollama(system, prompt, False, tokens, temp=0.8)
+        except RuntimeError:                               # Ollama не запущена / нет моделей
             return None
-        d = ollama_call("/api/chat", {"model": model, "stream": False, "keep_alive": "10m",
-                                      "options": {"num_predict": tokens, "temperature": 0.8},
-                                      "messages": [{"role": "system", "content": system},
-                                                   {"role": "user", "content": prompt}]}, 300)
-        return d["message"]["content"].strip()
 
     # --- память о тебе ---
     def memory_text(s, topic=None):

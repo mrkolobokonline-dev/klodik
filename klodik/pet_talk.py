@@ -24,6 +24,7 @@ class PetTalk:
             s.input_foreground = active
         s.state, s.timer = "idle", 10**6
         from . import device
+        s.ai.warm()                                        # пока печатаешь — модель уже грузится
         w = s.inp = floating(s.root)
         w.title("Разговор с Клодиком")
         width = min(408, s.R - s.L)

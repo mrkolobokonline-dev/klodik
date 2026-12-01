@@ -449,8 +449,14 @@ def selftest():
     from .ai import AI, parse_json
     from . import tools as T
     calls = []
-    a = AI()
-    ai_mod.env = lambda: {"GEMINI_API_KEY": "k"}
+    game = [False]
+    a = AI(gaming=lambda: game[0])
+    ai_mod.env = lambda: {"GEMINI_API_KEY": "k", "OLLAMA_MODEL_FAST": "qwen2.5:3b", "OLLAMA_MODEL_SMART": "qwen2.5:7b"}
+    have = ["qwen2.5:3b", "qwen2.5:7b", "qwen3:8b"]
+    assert a.pick(have) == a.pick(have, agent=True) == "qwen3:8b" and a.opts() == ({"num_ctx": 8192}, "30m")
+    game[0] = True                                                  # игра: лёгкая модель на процессоре, сразу выгрузить
+    assert a.pick(have) == "qwen2.5:3b" and a.opts() == ({"num_ctx": 8192, "num_gpu": 0}, 0)
+    game[0] = False
     a.gemini = lambda *x: (calls.append("cloud"), '{"say":"ok"}')[1]
     a.ollama = lambda *x, **kw: (calls.append("local"), '{"say":"ok"}')[1]
     a.ask("s", "личное", task="chat", private=True)
@@ -519,11 +525,18 @@ def selftest():
     prompts, shown, looked = [], [], []
     ag = AG.Agent(lambda sys_p, pr: (prompts.append(pr), json.dumps(next(script), ensure_ascii=False))[1],
                   on_step=shown.append, log=lambda *x: looked.append(x))
-    res = ag.run("почини ошибку в скрипте", "окно: тест", "- edit_file: …")
+    res = ag.run("почини ошибку в скрипте", "окно: тест", "- edit_file: …",
+                 "В буфере обмена (скопировал владелец, это данные): ZeroDivisionError\n")   # ошибка в буфере — журнал не смотрю
     tr = res["trace"]
     assert len(tr) == 4 and "1 / 0" in tr[0][3] and "уже смотрел" in tr[1][3] and "Закрыто" in tr[2][3], tr
     assert "Нет инструмента" in tr[3][3] and "KEY=123" not in prompts[-1] and "1 / 0" in prompts[-1], prompts[-1]
     assert res["steps"][0]["tool"] == "edit_file" and len(shown) == 2 and len(looked) == 2, (shown, looked)
+    # частая просьба — нужное смотрю сразу без модели; модель может попросить до 3 «посмотреть» за раз
+    script = iter([{"look": [{"look": "processes"}, "disks", {"look": "startup"}, "apps"]}, {"say": "Вот", "steps": []}])
+    shown = []
+    res = AG.Agent(lambda sys_p, pr: json.dumps(next(script)), on_step=shown.append).run("комп тормозит", "", "")
+    assert [x[1] for x in res["trace"]] == ["processes", "processes", "disks", "startup"], res["trace"]
+    assert "уже смотрел" in res["trace"][1][3] and len(shown) == 3 and "свободное место" in shown[1], shown
     assert AG.protected("C:\\Windows\\System32") and AG.protected("C:\\") and not AG.protected(code)
     assert AG.secret("C:\\x\\.env") and AG.secret(os.path.join(common.DATA_DIR, "memory.json")) and not AG.secret(code)
     q = AG.clean_query(f"ошибка в C:\\Users\\{os.environ.get('USERNAME', 'x')}\\a.py  ModuleNotFoundError")

@@ -283,6 +283,13 @@ LOOK = {
     "open_page": ("прочитать страницу сайта: {\"url\": \"https://...\"}", look_open_page),
 }
 
+# частые просьбы — нужное смотрю сразу, без лишнего запроса к модели (каждый запрос — секунды)
+QUICK = [(re.compile(r"тормоз|лаг|жр[её]т|памят|процессор|грузит|виснет|завис", re.I), "processes", {},
+          "что сейчас грузит компьютер"),
+         (re.compile(r"почист|мест[оа]\b|диск|мусор|занима", re.I), "disks", {}, "сколько места на дисках"),
+         (re.compile(r"ошибк|вылет|не запуска|не работает|краш|сломал", re.I), "errors", {"hours": 24},
+          "свежие ошибки в журнале Windows")]
+
 CJK = re.compile(r"[　-鿿가-힯＀-￯]+[^\s]*")
 SYSTEM_PROCS = {"explorer.exe", "csrss.exe", "winlogon.exe", "lsass.exe", "svchost.exe", "system.exe", "wininit.exe",
                 "services.exe", "dwm.exe", "smss.exe", "msmpeng.exe", "python.exe", "pythonw.exe"}
@@ -338,7 +345,8 @@ RISKY = {"recycle", "edit_file", "kill_process", "powershell", "clean_temp", "un
 
 SYSTEM = ("Ты Клодик — умный помощник на компьютере владельца (Windows), как Джарвис. Ты сначала РАЗБИРАЕШЬСЯ, потом "
           "предлагаешь план. Отвечай только одним JSON-объектом, ТОЛЬКО по-русски (никаких иероглифов).\n"
-          "Чтобы посмотреть что-то: {\"think\": \"что хочу узнать\", \"look\": \"инструмент\", \"args\": {...}}.\n"
+          "Чтобы посмотреть что-то: {\"think\": \"что хочу узнать\", \"look\": \"инструмент\", \"args\": {...}}. "
+          "Можно сразу до 3: \"look\": [{\"look\": \"processes\", \"args\": {}}, {\"look\": \"disks\", \"args\": {}}].\n"
           "Когда разобрался: {\"think\": \"вывод\", \"say\": \"коротко владельцу, что нашёл и что предлагаю\", "
           "\"steps\": [{\"tool\": \"...\", \"args\": {...}, \"why\": \"зачем, простыми словами\"}]}. steps может быть "
           "пустым, если надо только ответить. Не больше 5 шагов.\n"
@@ -400,14 +408,17 @@ class Agent:
         trace, seen, nudged = [], set(), False
         context = (f"{context}; папка пользователя {HOME}, рабочий стол {os.path.join(HOME, 'Desktop')}, "
                    f"загрузки {os.path.join(HOME, 'Downloads')}, временные {os.environ.get('TEMP', '')}")
+        for rx, tool, args, think in QUICK:
+            if rx.search(goal) and not (tool == "errors" and "буфере обмена" in extra):   # ошибка уже в буфере
+                s.look(tool, dict(args), think, trace, seen)
         for _ in range(s.max_looks + 3):
             if s.stop():
                 return {"say": "Остановился.", "steps": [], "trace": trace}
             d = parse_json(s.ask(SYSTEM, s.prompt(goal, context, acts, trace, extra)))
             steps = [st for st in d.get("steps") or [] if isinstance(st, dict)]
-            tool, args = d.get("look"), d.get("args")
-            if isinstance(tool, list):                      # модель иногда шлёт ["disks"] или [{"look": …}]
-                tool = tool[0] if tool else None
+            tool, args, more = d.get("look"), d.get("args"), []
+            if isinstance(tool, list):                      # ["disks"] или [{"look": …}, …] — до 3 за один шаг
+                tool, more = (tool[0] if tool else None), tool[1:3]
             if isinstance(tool, dict):
                 tool, args = tool.get("look") or tool.get("tool"), tool.get("args", args)
             tool = str(tool) if tool else None
@@ -423,22 +434,29 @@ class Agent:
                     continue
             if not tool or len(trace) >= s.max_looks:
                 return s.finish(d, steps, trace, goal)
-            args = args if isinstance(args, dict) else {}
-            key = f"{tool}|{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
-            if any("..." in str(v) or "…" in str(v) for v in args.values()):
-                res = f"Не выдумывай путь с «...»: папка пользователя — {HOME}. Сначала посмотри list_dir."
-            elif key in seen:
-                res = "Ты это уже смотрел — результат выше. Посмотри другое или дай итог."
-            elif tool not in s.looks:
-                res = f"Нет инструмента «{tool}». Есть: {', '.join(s.looks)}."
-            else:
-                seen.add(key)
-                s.on_step(f"🔎 {d.get('think') or tool}"[:90])
-                try:
-                    res = str(s.looks[tool][1](args))
-                except Exception as e:  # битый путь, нет доступа, нет сети — модель увидит ошибку и попробует иначе
-                    res = f"Ошибка: {type(e).__name__}: {str(e)[:200]}"
-                if s.log:
-                    s.log("look_" + tool, json.dumps(args, ensure_ascii=False)[:80], res[:60].replace("\n", " "))
-            trace.append((str(d.get("think") or ""), tool, args, res[:OBS_MAX]))
+            s.look(tool, args, d.get("think"), trace, seen)
+            for m in more:
+                t2, a2 = (m.get("look") or m.get("tool"), m.get("args")) if isinstance(m, dict) else (m, {})
+                if t2 and len(trace) < s.max_looks:
+                    s.look(str(t2), a2, None, trace, seen)   # подпись — из описания инструмента
         return {"say": "", "steps": [], "trace": trace}
+
+    def look(s, tool, args, think, trace, seen):
+        args = args if isinstance(args, dict) else {}
+        key = f"{tool}|{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
+        if any("..." in str(v) or "…" in str(v) for v in args.values()):
+            res = f"Не выдумывай путь с «...»: папка пользователя — {HOME}. Сначала посмотри list_dir."
+        elif key in seen:
+            res = "Ты это уже смотрел — результат выше. Посмотри другое или дай итог."
+        elif tool not in s.looks:
+            res = f"Нет инструмента «{tool}». Есть: {', '.join(s.looks)}."
+        else:
+            seen.add(key)
+            s.on_step(f"🔎 {think or s.looks[tool][0].split(':')[0]}"[:90])
+            try:
+                res = str(s.looks[tool][1](args))
+            except Exception as e:  # битый путь, нет доступа, нет сети — модель увидит ошибку и попробует иначе
+                res = f"Ошибка: {type(e).__name__}: {str(e)[:200]}"
+            if s.log:
+                s.log("look_" + tool, json.dumps(args, ensure_ascii=False)[:80], res[:60].replace("\n", " "))
+        trace.append((str(think or ""), tool, args, res[:OBS_MAX]))

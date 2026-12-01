@@ -295,6 +295,7 @@ class PetMind:
 
     def on_voice(s, kind, text=""):
         if kind == "wake":
+            s.ai.warm()                                        # пока говоришь — модель уже грузится
             s.speaker.hush()                                   # позвали — замолкаю и слушаю
             if s.thinking:                                     # новая просьба важнее старого «Думаю…»
                 s.stop_thinking()

@@ -61,7 +61,7 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
         s.look, s.yawn_until, s.think_t = None, 0.0, None
         s.emo, s.pose, s.hook_id, s.vx = Emotions(), None, None, 0.0
         s.emo_names = set(EMO["emotions"])
-        s.ai = AI(local_only=lambda: s.prefs.get("local_only", False))
+        s.ai = AI(local_only=lambda: s.prefs.get("local_only", False), gaming=lambda: s.gaming)
         s.speaker, s.tts_on, s.talk_until, s.calib, s.voice = Speaker(), True, 0.0, None, "dmitri"
         s.voice_vol = 40
         load_profile()
@@ -192,6 +192,8 @@ class Pet(PetLearn, PetLink, PetPlay, PetDesk, PetSoul, PetSafety, PetOnboard, P
     def set_gaming(s, on):
         """Полноэкранная игра: прячемся и почти не тратим процессор; уши, таймеры и команды работают."""
         s.gaming = on
+        if on:
+            s.ai.unload()                                  # видеопамять — игре
         corner = s.prefs.get("game_mode") == "corner"      # или тихо сидит в углу, а не прячется совсем
         wins = ([] if corner else [s.root]) + [x.w for x in (s.buddy, s.food, s.ball) if x]
         for w in wins:
